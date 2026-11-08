@@ -1,0 +1,106 @@
+# Bring-up procedure
+
+Follow the order of the brief (section 29): sensing before drive, drive before torque, torque before the mechanism.
+Every step lists what to check and which firmware command or constant it touches. Record results in
+[engineering-log.md](engineering-log.md).
+
+## 0. Bench
+
+- Lab supply with current limit, first 12 V / 0.5 A limit, motor **disconnected**.
+- FPB-RA6T3 on USB (J8), J-Link software ≥ 8.4; 3.3 V USB-UART adapter on D0/D1/GND.
+- Serial terminal 115200 8N1; the firmware prints a CSV telemetry header at boot and answers commands with `ok`/`err`.
+- Python 3.13 for `tools/plot_telemetry.py` (optional).
+
+## 1. Firmware build and flash (Phase 1)
+
+```bash
+python tools/fetch_fsp.py
+```
+```bash
+cmake -S firmware/port/ra6t3 -B build/ra6t3 -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake -DARM_TOOLCHAIN_DIR="<arm-none-eabi bin>"
+```
+```bash
+cmake --build build/ra6t3
+```
+```bash
+JLink.exe -device R7FA6T3BB -if SWD -speed 4000 -autoconnect 1 -CommandFile tools/flash.jlink
+```
+
+Check: LED1 blinks slowly (600 ms), `status` answers with `state=DISABLED`, telemetry lines arrive at 20 Hz,
+`t_ms` advances 50 per line (AGT tick and DWT clock are right), `faults=0x0`.
+
+If the first flash misbehaves, confirm the clock tree: with `telemetry off`, `status` every second must show
+`t_ms` advancing 1000 ± 10 (ICLK 200 MHz, PCLKB 50 MHz).
+
+## 2. Current sensing (Phase 2) — motor disconnected
+
+1. `enable` → the stage stays off while 512 zero-current samples are averaged, then LED1 blinks fast. `status`
+   must show `|id| < 0.05 A`, `|ia|,|ib| < 0.05 A`. If `faults` reports `offset_cal`, a channel is more than
+   150 mA from mid-rail: check the PGAVSS000 (A4) Kelvin wire and the AN000–AN002 wiring.
+2. Inject a known DC current through one shunt (bench supply through a 10 Ω power resistor and the shunt, 0.3 A) and
+   compare `ia`/`ib` in telemetry with the supply reading. Expected scaling 233 mV/A at the ADC (gain 2.333 ×
+   0.1 Ω). Correct with `set amp_gain <G>` if the PGA gain code differs on hardware; sign per phase is defined in
+   `drivers/adc_current.c` (low-side shunts read −I).
+3. Record the resistor rating: `set shunt_w <W>` (0.25 for 1206, 1 for 2512 parts). The firmware then limits the
+   RMS current to √(W·0.5/0.1).
+4. Flip a shunt direction if the sign is wrong rather than editing code; note it in the log.
+
+## 3. Motor identification and basic drive (Phase 3/4)
+
+With the motor connected and the supply limited to 1 A:
+
+1. `enable`, then `ident` → the alpha axis (stepper phase A, then B) is driven with a slow voltage ramp to 0.4 A,
+   held 200 ms, and released; R from V/I and L from the current decay are written to the configuration and the
+   current-loop gains are re-derived. `status` shows `unknown=` without `motor_R_L` when it succeeded, `params`
+   lists `motor_r`, `motor_l`. Typical NEMA17: 1–3 Ω, 2–5 mH.
+2. Enter the datasheet values that cannot be measured here and mark them verified:
+   `set motor_kt <Nm/A>` (stepper: holding torque ÷ (√2 × rated phase current); BLDC: 60/(2π·Kv) per A of iq),
+   `set motor_rated_i <A>`, `set motor_max_i <A>`, pole pairs in `config.c` (stepper: 200 steps/rev → 50;
+   BLDC: magnets/2), then `verify_motor`. Until then the current is capped at 0.3 A.
+3. `home` (with the finger free): the field rotates toward the open side at 2.5 rad/s with 0.4 A; without a stop the
+   homing fails cleanly after 1.2× the configured range. Watch `vel_rad_s` and `bemf_ratio` (≈1 when synchronous).
+   This verifies direction and synchronism; swap one winding (stepper) or two phases (BLDC) if the direction is
+   wrong, or set `set closing_dir -1`.
+4. Check the load-angle estimate: `load_angle` in telemetry should sit near 0.1–0.3 rad while turning freely and
+   rise sharply when the shaft is braked by hand; `bemf_ratio` collapses toward 0 when the shaft is held.
+
+## 4. Torque control (Phase 5)
+
+`close` with nothing in the way runs to the finger limit and holds at `grip_i_min`. Change `set_current 0.3`,
+`0.6`, `0.9` and feel the holding torque change. The hold torque estimate `grip_torque_est` follows Kt·I·sin δ.
+
+## 5. Mechanism (Phase 6)
+
+Measure and enter: `set ratio <motor rad per finger rad>`, `set finger_len <m>`, `set contact_radius <m>`,
+`set finger_max <rad>`, efficiency (`set efficiency`), then `verify_geometry`. `home` finds the open stop; the
+back-off angle is `homing_backoff_rad`.
+
+## 6. Contact detection (Phase 7)
+
+`close` against a rigid block at the default approach (3 rad/s, 0.6 A). The telemetry should show the state
+sequence APPROACH → CONTACT → GRIP → HOLD within ~0.3 s of the finger touching, `contact` = 1, and the reported
+contact angle within one load angle of the true position. Tune with `set load_thr`, `set bemf_thr`, `set conf_thr`,
+`set approach_v`, `set approach_i`. If the stepper loses steps at impact, lower the approach speed or raise the
+current (the reflex needs ~3 ms; at 3 rad/s a 50-tooth rotor sweeps 0.45 rad electrical in that time).
+
+## 7. Hold and compliance (Phases 8/9)
+
+Grip foam, a plastic bottle and a steel block: `status` reports `object=` and `compliance=` (object-only, rad per A).
+Expected ordering soft > medium > rigid; the thresholds `soft_thr` / `rigid_thr` are in rad/A (Kt / k_object).
+Friction in the pivot biases results toward "stiffer"; the firmware subtracts the free-running load measured during
+the approach. The standstill load-angle tracker is accurate to about ±0.3 rad electrical (seed uncertainty at the
+freeze); the odometer steps themselves are accurate to ~0.02 rad.
+
+## 8. Faults
+
+- Short the nFAULT input (D2) to GND while holding: outputs must drop within one PWM period, `faults` shows
+  `driver`, `clear_fault` is refused until the pin is released.
+- Lower `set max_i` below the hold current: the software trip must kill the stage within one current-loop period.
+- Pull the bus below `vbus_min` with a measured divider: `vbus` fault.
+
+## Measuring Kt when the datasheet is missing
+
+Spin the motor by hand or with a drill at a known speed and measure the line-to-line (BLDC) or phase (stepper)
+back-EMF amplitude on an oscilloscope: Ke = Vpk / ω_mech. Stepper: Kt [Nm per A of vector current] = Ke ×
+rotor teeth ÷ … see the derivation comment in `Config_Derive()`; the simple form is Kt = N_r·λ with
+λ = Vpk / (N_r·ω_mech). BLDC: Kt = 1.5·p·λ with λ = Vpk,phase / (p·ω_mech).

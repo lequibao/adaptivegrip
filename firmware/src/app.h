@@ -1,0 +1,58 @@
+/**
+ * @file app.h
+ * @brief AdaptiveGrip application entry points, called by a port's main().
+ *
+ * App_Init() builds the configuration, the motor and gripper objects and starts the HAL with the ISR hooks.
+ * App_Step() runs one iteration of the background work (commands, telemetry) and is called in a loop.
+ */
+#ifndef AG_APP_H
+#define AG_APP_H
+
+#include "ag_types.h"
+#include "system/config.h"
+#include "motor/motor.h"
+#include "gripper/gripper.h"
+#include "system/telemetry.h"
+#include "system/command.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#ifndef AG_DEFAULT_MOTOR_TYPE
+#define AG_DEFAULT_MOTOR_TYPE AG_MOTOR_TYPE_STEPPER_BIPOLAR
+#endif
+
+#ifndef AG_VBUS_DIVIDER_RATIO
+#define AG_VBUS_DIVIDER_RATIO 0.0f   /**< 0 = no bus voltage divider wired to the ADC. */
+#endif
+
+typedef struct
+{
+    ag_config_t  cfg;
+    motor_t      motor;
+    gripper_t    gripper;
+    telemetry_t  telemetry;
+    command_t    command;
+    volatile uint32_t tick_count;
+    volatile bool     gripper_due;
+    uint32_t     gripper_div;
+    uint32_t     telemetry_period_ms;
+    uint32_t     telemetry_last_ms;
+    uint32_t     heartbeat_last_ms;
+    bool         led_state;
+} app_t;
+
+extern app_t g_app;
+
+void App_Init(void);
+void App_Step(void);
+/** Hooks installed in the HAL. */
+void App_CurrentIsr(const ag_hal_adc_frame_t *frame, void *ctx);
+void App_TickIsr(void *ctx);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* AG_APP_H */

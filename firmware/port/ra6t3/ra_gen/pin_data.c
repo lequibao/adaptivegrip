@@ -1,0 +1,52 @@
+/* AdaptiveGrip FPB-RA6T3 pin configuration table (hand written to the FSP r_ioport conventions). */
+#include "bsp_api.h"
+#include "r_ioport.h"
+#include "bsp_pin_cfg.h"
+
+/* GPT channels 0-3 use the GPT1 pin function group, channels 4-9 (and GTETRG/GTADSM) the GPT0 group. */
+static const ioport_pin_cfg_t g_bsp_pin_cfg_data[] =
+{
+    /* analog */
+    { .pin = AG_PIN_ADC_IU_IA, .pin_cfg = IOPORT_CFG_ANALOG_ENABLE },
+    { .pin = AG_PIN_ADC_IV_IB, .pin_cfg = IOPORT_CFG_ANALOG_ENABLE },
+    { .pin = AG_PIN_ADC_IW,    .pin_cfg = IOPORT_CFG_ANALOG_ENABLE },
+    { .pin = AG_PIN_PGAVSS,    .pin_cfg = IOPORT_CFG_ANALOG_ENABLE },
+    { .pin = AG_PIN_ADC_VBUS,  .pin_cfg = IOPORT_CFG_ANALOG_ENABLE },
+    { .pin = AG_PIN_ADC_AUX,   .pin_cfg = IOPORT_CFG_ANALOG_ENABLE },
+    { .pin = AG_PIN_DAC0,      .pin_cfg = IOPORT_CFG_ANALOG_ENABLE },
+    { .pin = AG_PIN_DAC1,      .pin_cfg = IOPORT_CFG_ANALOG_ENABLE },
+
+    /* PWM outputs */
+    { .pin = AG_PIN_PWM_UH_A1, .pin_cfg = IOPORT_CFG_PERIPHERAL_PIN | IOPORT_PERIPHERAL_GPT1 | IOPORT_CFG_DRIVE_HIGH },
+    { .pin = AG_PIN_PWM_UL_A2, .pin_cfg = IOPORT_CFG_PERIPHERAL_PIN | IOPORT_PERIPHERAL_GPT1 | IOPORT_CFG_DRIVE_HIGH },
+    { .pin = AG_PIN_PWM_VH_B1, .pin_cfg = IOPORT_CFG_PERIPHERAL_PIN | IOPORT_PERIPHERAL_GPT1 | IOPORT_CFG_DRIVE_HIGH },
+    { .pin = AG_PIN_PWM_VL_B2, .pin_cfg = IOPORT_CFG_PERIPHERAL_PIN | IOPORT_PERIPHERAL_GPT1 | IOPORT_CFG_DRIVE_HIGH },
+#if AG_DEFAULT_MOTOR_TYPE == 1
+    { .pin = AG_PIN_PWM_WH,    .pin_cfg = IOPORT_CFG_PERIPHERAL_PIN | IOPORT_PERIPHERAL_GPT0 | IOPORT_CFG_DRIVE_HIGH },
+    { .pin = AG_PIN_PWM_WL,    .pin_cfg = IOPORT_CFG_PERIPHERAL_PIN | IOPORT_PERIPHERAL_GPT0 | IOPORT_CFG_DRIVE_HIGH },
+#endif
+
+    /* power stage control */
+    { .pin = AG_PIN_DRV_ENABLE, .pin_cfg = IOPORT_CFG_PORT_DIRECTION_OUTPUT | IOPORT_CFG_PORT_OUTPUT_LOW },
+    { .pin = AG_PIN_DRV_NFAULT, .pin_cfg = IOPORT_CFG_PERIPHERAL_PIN | IOPORT_PERIPHERAL_GPT0 | IOPORT_CFG_PULLUP_ENABLE }, /* GTETRGA */
+
+    /* UART */
+    { .pin = AG_PIN_UART_RX,   .pin_cfg = IOPORT_CFG_PERIPHERAL_PIN | IOPORT_PERIPHERAL_SCI0_2_4_6_8 },
+    { .pin = AG_PIN_UART_TX,   .pin_cfg = IOPORT_CFG_PERIPHERAL_PIN | IOPORT_PERIPHERAL_SCI0_2_4_6_8 },
+
+    /* board */
+    { .pin = AG_PIN_LED1,      .pin_cfg = IOPORT_CFG_PORT_DIRECTION_OUTPUT | IOPORT_CFG_PORT_OUTPUT_LOW },
+    { .pin = AG_PIN_LED2,      .pin_cfg = IOPORT_CFG_PORT_DIRECTION_OUTPUT | IOPORT_CFG_PORT_OUTPUT_LOW },
+    { .pin = AG_PIN_SW1,       .pin_cfg = IOPORT_CFG_PORT_DIRECTION_INPUT | IOPORT_CFG_IRQ_ENABLE },
+
+    /* debug port */
+    { .pin = BSP_IO_PORT_01_PIN_08, .pin_cfg = IOPORT_CFG_PERIPHERAL_PIN | IOPORT_PERIPHERAL_DEBUG | IOPORT_CFG_DRIVE_HIGH }, /* SWDIO */
+    { .pin = BSP_IO_PORT_03_PIN_00, .pin_cfg = IOPORT_CFG_PERIPHERAL_PIN | IOPORT_PERIPHERAL_DEBUG | IOPORT_CFG_DRIVE_HIGH }, /* SWCLK */
+};
+
+const ioport_cfg_t g_bsp_pin_cfg =
+{
+    .number_of_pins = sizeof(g_bsp_pin_cfg_data) / sizeof(g_bsp_pin_cfg_data[0]),
+    .p_pin_cfg_data = &g_bsp_pin_cfg_data[0],
+    .p_extend       = NULL,
+};

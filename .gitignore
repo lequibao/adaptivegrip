@@ -1,0 +1,34 @@
+# Build outputs
+build/
+build-*/
+*.o
+*.obj
+*.elf
+*.map
+*.srec
+*.bin
+*.hex
+!docs/**/*.hex
+
+# Local tool installs (RA Smart Configurator, toolchains) live here, never committed
+.tools/
+
+# FSP vendor sources are fetched by tools/fetch_fsp.py (not committed); ra_gen/ and ra_cfg/ are ours
+firmware/port/ra6t3/ra/
+firmware/port/ra6t3/Debug/
+firmware/port/ra6t3/Release/
+firmware/port/ra6t3/.settings/
+firmware/port/ra6t3/*.jlink
+firmware/port/ra6t3/*.launch
+firmware/port/ra6t3/.secure_*
+firmware/port/ra6t3/.api_xml
+firmware/port/ra6t3/buildinfo.gpdsc
+firmware/port/ra6t3/ra_cfg.txt
+
+# Host tooling
+__pycache__/
+*.pyc
+.venv/
+
+# Session scratch
+.scratch/

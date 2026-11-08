@@ -1,0 +1,9 @@
+// J-Link Commander script: program the AdaptiveGrip image into the FPB-RA6T3 and reset.
+//   JLink.exe -device R7FA6T3BB -if SWD -speed 4000 -autoconnect 1 -CommandFile tools/flash.jlink
+// Run from the repository root after `cmake --build build/ra6t3`.
+r
+h
+loadfile build/ra6t3/adaptivegrip.hex
+r
+g
+qc

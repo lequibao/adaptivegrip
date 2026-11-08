@@ -1,0 +1,86 @@
+# AdaptiveGrip — motor-sensed adaptive gripper on the Renesas FPB-RA6T3
+
+A single-finger gripper whose motor is both actuator and sensor: object contact, grip load and object compliance are
+inferred from phase currents measured through 100 mΩ shunts and from the drive's own electrical behaviour. No load
+cell, no tactile sensor, no Hall sensors or encoder. Either a bipolar stepper (two H-bridges) or a 3-phase BLDC
+(external inverter) can be selected at build time.
+
+The brief this implements is in [docs/brief-adaptivegrip.md](docs/brief-adaptivegrip.md). The research behind the
+algorithm choices is in [reports/Sensorless gripper motor control RA6T3.md](reports/Sensorless%20gripper%20motor%20control%20RA6T3.md)
+(notes per topic in `research_notes/`).
+
+## What is here
+
+| Path | Content |
+|---|---|
+| `firmware/src/` | Portable core (C11, no vendor headers): d/q current control, synchronous (I/f) field drive, back-EMF load-angle estimator, flux observer + PLL, flux odometer for standstill load-angle tracking, contact reflex, gripper state machine, compliance probe, command/telemetry, faults. |
+| `firmware/port/ra6t3/` | FPB-RA6T3 port on FSP 5.4.0 (the version Renesas' own FPB-RA6T3 example uses; its static linker script is reused): GPT PWM (three-phase or dual H-bridge), ADC with PGA and sample-and-hold triggered at the carrier trough, POEG kill path, SCI UART, AGT tick. Generated configuration headers, vector table, pin table, linker scripts, CMake. |
+| `firmware/port/host/` | Host HAL with a motor + object plant model so the whole control chain runs and is regression tested on a PC. |
+| `tests/` | 227 checks: math, current scaling, configuration, contact detection, compliance, motor-level simulation (stepper and BLDC), full gripper cycles on rigid and soft objects, fault path. |
+| `tools/` | `fspgen.py` (FSP config headers from the pack XML without the GUI), `fetch_fsp.py` (download/assemble FSP sources), simulation and experiment runners. |
+| `docs/` | [hardware.md](docs/hardware.md) wiring and pin tables, [bringup.md](docs/bringup.md) step-by-step procedure, [engineering-log.md](docs/engineering-log.md). |
+
+## How it works (short)
+
+1. **Current sensing** — three (BLDC) or two (stepper) low-side shunt voltages go straight into the RA6T3 PGA in
+   pseudo-differential mode (gain 2.333, ±4 A full scale, 3.5 mA/LSB), sampled simultaneously at the PWM trough.
+   Offsets are calibrated at every enable.
+2. **Current control** — d/q PI regulators (shared by both motor types; the stepper is a 2-phase PMSM) with
+   decoupling and voltage-vector limiting, 20 kHz.
+3. **Drive** — synchronous field ("I/f" / current-regulated microstepping): the commanded field angle is the
+   position reference; as long as the rotor stays within one load angle the position is known without any sensor.
+   A back-EMF-based damping term removes the open-loop resonance. For the BLDC a flux observer + PLL runs in
+   parallel and an (optional, experimental) closed loop can take over at speed.
+4. **Motor as sensor while moving** — the voltage model in the commanded frame gives the load angle δ and the
+   ratio of actual to expected back-EMF; contact and stall show up within a millisecond.
+5. **Contact reflex** — the fast loop freezes the field the moment the load angle reaches its target or the rotor
+   stalls, before a pole can slip (slow-loop reaction would be too late at 50 pole pairs).
+6. **Motor as sensor at standstill** — back-EMF vanishes when the rotor stops, so the gripper integrates the
+   back-EMF vector (a *flux odometer*) to track every rotor movement caused by a field step or a current change,
+   and loads the object quasi-statically to the target load angle whatever its stiffness. Grip torque is then
+   Kt·I·sin δ with δ known to about ±0.3 rad electrical.
+7. **Compliance** — a current step with the field frozen moves the rotor by an amount set by the object spring in
+   series with the motor's magnetic spring; the odometer measures it and the magnetic spring is removed
+   analytically → relative object compliance (soft / medium / rigid).
+
+What is **not** claimed: absolute rotor angle at zero speed (the tracker is incremental from the last dynamic
+estimate), force in newtons unless Kt and the mechanism geometry have been measured (`verify_motor`,
+`verify_geometry`), and slip detection (an experimental motor-only indicator exists, disabled by default).
+
+## Build
+
+Host tests (MinGW/GCC or any C11 compiler, CMake ≥ 3.20):
+
+```bash
+cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Debug
+```
+```bash
+cmake --build build/host && ./build/host/ag_tests
+```
+
+Target (GNU Arm Embedded 12–14; one is bundled with STM32CubeIDE and the MCUXpresso tools):
+
+```bash
+python tools/fetch_fsp.py
+```
+```bash
+cmake -S firmware/port/ra6t3 -B build/ra6t3 -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake -DARM_TOOLCHAIN_DIR="<arm-none-eabi bin dir>"
+```
+```bash
+cmake --build build/ra6t3
+```
+
+Add `-DAG_MOTOR_BLDC=ON` for the 3-phase build. Flash `build/ra6t3/adaptivegrip.hex` with J-Link (device
+`R7FA6T3BB`, SWD). Telemetry and commands are on SCI0 (Arduino D0/D1, 115200 8N1) through a 3.3 V USB-UART adapter.
+
+## Commands
+
+`enable disable home open close hold release status faults clear_fault ident set_current <A> set_torque <Nm>
+set_speed <rad/s> set_force <N> telemetry on|off|header set <param> <value> get <param> params verify_motor
+verify_geometry help`. `set_force` is accepted only once the force estimate is meaningful.
+
+## Status
+
+Everything compiles for the host and runs through the simulated gripper cycle; the RA6T3 build and all hardware
+behaviour (PGA mode, pin functions, dead time, offsets, contact thresholds) are **unverified on hardware** — see
+[docs/bringup.md](docs/bringup.md) for the exact procedure and the engineering log for open items.

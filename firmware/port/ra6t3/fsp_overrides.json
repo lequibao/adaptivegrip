@@ -1,0 +1,14 @@
+{
+  "_comment": "Property overrides for tools/fspgen.py (property id -> option id or literal). FPB-RA6T3 has no main crystal. BPS/PBPS empty = no flash block protection; ID code all-F = unlocked debugger.",
+  "config.bsp.common.main_osc_populated": "config.bsp.common.main_osc_populated.disabled",
+  "config.bsp.common.subclock_populated": "config.bsp.common.subclock_populated.enabled",
+  "config.bsp.fsp.BPS.BPS0": "",
+  "config.bsp.fsp.PBPS.PBPS0": "",
+  "config.bsp.common.id_fixed": "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+  "config.bsp.common.id1": "FFFFFFFF",
+  "config.bsp.common.id2": "FFFFFFFF",
+  "config.bsp.common.id3": "FFFFFFFF",
+  "config.bsp.common.id4": "FFFFFFFF",
+  "config.driver.gpt.output_support_enable": "config.driver.gpt.output_support_enable.enabled_extra",
+  "config.driver.gpt.param_checking_enable": "config.driver.gpt.param_checking_enable.disabled"
+}
