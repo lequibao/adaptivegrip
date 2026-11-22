@@ -53,6 +53,7 @@ typedef struct
     ag_pi_t            speed_pi;
     volatile motor_mode_t mode;
     volatile motor_seq_t  seq;
+    uint16_t           cal_settle;         /**< Samples still to discard before the offset average starts. */
     bool               closed_loop_allowed;
     bool               in_closed_loop;
     float              current_cap;        /**< Effective current ceiling (config, shunt, unverified cap). */

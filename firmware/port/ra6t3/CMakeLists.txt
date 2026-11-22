@@ -29,6 +29,25 @@ option(AG_SENSE_EXTERNAL_CSA "Phase currents come from the driver's own amplifie
 set(AG_CSA_V_PER_A "0.15f" CACHE STRING "External amplifier gain at the ADC pin in V/A (DRV8316: 0.15, 0.3, 0.6 or 1.2)")
 set(AG_CSA_POLARITY "-1.0f" CACHE STRING "+1.0f if the amplifier output rises for current flowing into the motor, else -1.0f (verify on the bench)")
 
+# Drivers with one PWM input per phase (DRV8316 in 3x mode, SimpleFOCMini): only the high-side signals are routed.
+option(AG_PWM_3X "BLDC driver takes three PWM signals; leave the low-side PWM pins unconfigured" OFF)
+
+# Motor data set compiled into the defaults. "" = generic placeholders; "2804" = 2804 gimbal motor (7 pole pairs).
+set(AG_MOTOR_PROFILE "" CACHE STRING "Motor profile for the defaults: empty or 2804")
+
+# One switch for the bench set-up of 2026-11: SimpleFOCMini v2 (DRV8316, 3x PWM, 150 mV/A, VCC/11) + 2804 motor.
+option(AG_BOARD_SIMPLEFOC_MINI_V2 "Preset: BLDC on a SimpleFOCMini v2 with the 2804 gimbal motor" OFF)
+if(AG_BOARD_SIMPLEFOC_MINI_V2)
+    set(AG_DEFAULT_MOTOR_TYPE 1)
+    set(AG_SENSE_EXTERNAL_CSA ON)
+    set(AG_PWM_3X ON)
+    set(AG_CSA_V_PER_A "0.15f")
+    set(AG_VBUS_DIVIDER_RATIO "11.0f")
+    if(AG_MOTOR_PROFILE STREQUAL "")
+        set(AG_MOTOR_PROFILE "2804")
+    endif()
+endif()
+
 set(PORT ${CMAKE_CURRENT_SOURCE_DIR})
 set(CORE ${PORT}/../../src)
 set(RA   ${PORT}/ra)
@@ -71,6 +90,14 @@ if(AG_SENSE_EXTERNAL_CSA)
         AG_SENSE_EXTERNAL_CSA=1
         AG_CFG_CSA_V_PER_A=${AG_CSA_V_PER_A}
         AG_CFG_SENSE_POLARITY=${AG_CSA_POLARITY})
+endif()
+if(AG_PWM_3X)
+    target_compile_definitions(adaptivegrip.elf PRIVATE AG_PWM_3X=1)
+endif()
+if(AG_MOTOR_PROFILE STREQUAL "2804")
+    target_compile_definitions(adaptivegrip.elf PRIVATE AG_CFG_MOTOR_PROFILE_2804=1)
+elseif(NOT AG_MOTOR_PROFILE STREQUAL "")
+    message(FATAL_ERROR "Unknown AG_MOTOR_PROFILE '${AG_MOTOR_PROFILE}' (known: 2804)")
 endif()
 
 target_compile_options(adaptivegrip.elf PRIVATE

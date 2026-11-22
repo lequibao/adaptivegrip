@@ -24,11 +24,14 @@ cmake -S firmware/port/ra6t3 -B build/ra6t3 -G Ninja -DCMAKE_BUILD_TYPE=Debug -D
 cmake --build build/ra6t3
 ```
 ```bash
-JLink.exe -USB 1088415565 -device R7FA6T3BB -if SWD -speed 4000 -autoconnect 1 -CommandFile tools/flash.jlink
+python tools/flash.py build/ra6t3
 ```
 
-`-USB <serial>` selects the board's on-board J-Link OB (1088415565 on this bench). Always pass it when another
-J-Link is plugged in: without it J-Link Commander takes whichever probe it finds and resets that target.
+`flash.py` takes the build directory (or a `.hex`) and always selects the board's on-board J-Link OB by serial
+(1088415565 on this bench; `--serial` to change). Never run J-Link Commander without `-USB <serial>` when another
+J-Link is plugged in: it takes whichever probe it finds and resets that target. The raw equivalent is
+`JLink.exe -USB 1088415565 -device R7FA6T3BB -if SWD -speed 4000 -autoconnect 1 -CommandFile tools/flash.jlink`
+(stepper build only).
 
 Console through the debugger (no USB-UART adapter, no COM port):
 
@@ -51,6 +54,27 @@ registers (read it over SWD at the address `arm-none-eabi-nm` gives). Reset to r
 
 If the first flash misbehaves, confirm the clock tree: with `telemetry off`, `status` every second must show
 `t_ms` advancing 1000 ± 10 (ICLK 200 MHz, PCLKB 50 MHz).
+
+## 1b. SimpleFOCMini v2 + 2804 motor: first steps
+
+For this set-up (wiring and background in [hardware.md](hardware.md), set-up A) sections 2 and 3 below change as
+follows. Build with `-DAG_BOARD_SIMPLEFOC_MINI_V2=ON`, flash with `python tools/flash.py build/ra6t3_sfmini`.
+
+1. Wire signals and grounds with the driver supply **off**. `status` must show `motor=bldc`, `faults=0x0`.
+2. Supply on, 12 V, limit 0.5 A, motor **not** connected. `status` must show `vbus` within about 0.5 V of the
+   supply (checks the `VCC/11` pin and A3). If it is far off, fix that before going on.
+3. `enable`. Expected: LED1 fast, `faults=0x0`, `ia/ib/ic` within about +/-0.03 A. A fault `offset_cal` means a
+   CS output is more than 100 mV from 1.65 V with the driver awake: measure CS1-CS3 with a meter and report the
+   values. `disable`.
+4. Supply off, connect the motor, supply on (limit 0.5 A). `enable`. If `faults` shows the software over-current
+   immediately, the current-sense sign is reversed: rebuild with `-DAG_CSA_POLARITY=1.0f`.
+5. `ident`. It ramps a voltage on phase 1 until 0.3 A flows, holds 200 ms and releases; the rotor snaps to one
+   position. `params` then shows the measured `motor_r` / `motor_l` (expected near 2.3 ohm, 0.9 mH). A message
+   "sense polarity reversed" has the same remedy as step 4.
+6. Continue with section 3 step 3 (`home`, free finger), keeping in mind there is no mechanism yet: the rotor
+   simply turns.
+
+The supply current limit is the hardware safety net during these steps; keep it at 0.5 A until step 5 has passed.
 
 ## 2. Current sensing (Phase 2) — motor disconnected
 

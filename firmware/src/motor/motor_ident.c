@@ -57,6 +57,14 @@ float Ident_Step(motor_ident_t *id, float i_axis, uint8_t *axis_out)
                 id->state = IDENT_HOLD;
                 id->t     = 0.0f;
             }
+            else if (i_axis <= -0.5f * id->i_test)
+            {
+                /* A positive voltage can only drive a positive current through a winding. A clearly negative
+                 * reading means the measurement is inverted; stop before the ramp pushes real current higher. */
+                id->state = IDENT_FAILED;
+                id->fail_reason = "current reads negative for positive voltage (sense polarity reversed)";
+                id->v_cmd = 0.0f;
+            }
             else if (id->t >= IDENT_RAMP_STEP_S)
             {
                 id->t = 0.0f;

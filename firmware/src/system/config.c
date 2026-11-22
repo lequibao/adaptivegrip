@@ -33,6 +33,15 @@ static void Config_CommonDefaults(ag_config_t *cfg)
     cfg->current_sense.shunt_resistance_ohm   = 1.0f;
     cfg->current_sense.amplifier_gain_v_per_v = AG_CFG_CSA_V_PER_A;
 #endif
+    cfg->current_sense.offset_cal_stage_on       = false;
+    cfg->current_sense.offset_cal_settle_samples = 0u;
+#ifdef AG_CFG_CSA_V_PER_A
+    /* Driver-integrated amplifiers sleep with the driver: wake it, wait 20 ms at 20 kHz, then average. */
+    cfg->current_sense.offset_cal_stage_on       = true;
+    cfg->current_sense.offset_cal_settle_samples = 400u;
+    /* The zero sits at half the driver's own reference, which is not our ADC reference: accept +/-100 mV. */
+    cfg->current_sense.offset_cal_tolerance_a    = 0.1f / (AG_CFG_CSA_V_PER_A);
+#endif
     cfg->current_sense.adc_reference_v        = 3.3f;
     cfg->current_sense.adc_full_scale         = 4095u;
     cfg->current_sense.max_phase_current_a    = 1.5f;   /* software trip; the unverified-motor cap (0.3 A) rules until R/L are known. */
@@ -189,6 +198,45 @@ void Config_LoadDefaults(ag_config_t *cfg, ag_motor_type_t motor_type)
         cfg->grip.approach_speed_rad_s   = 8.0f;
         cfg->control.sensorless_switch_speed_rad_s = 30.0f;
         cfg->control.sync_damping_gain   = 60.0f;
+
+#ifdef AG_CFG_MOTOR_PROFILE_2804
+        /* 2804 hollow-shaft gimbal motor with AS5600 (DFRobot FIT1034 class), datasheet values, NOT measured:
+         * 12N14P -> 7 pole pairs, "phase resistance" 2.3 ohm, "phase inductance" 0.86 mH, flux 0.0035 Wb, 220 KV,
+         * rated 0.4 A, maximum 1 A, about 0.03 Nm. Kt per amp of iq = 1.5 * p * flux = 0.0368 Nm/A, which agrees
+         * with (sqrt(3)/2) * 60 / (2 pi KV) = 0.0376. `ident` replaces R and L; params_verified stays false, so
+         * the 0.3 A cap rules until `verify_motor`. Every current below respects the 1 A maximum.
+         *
+         * Speeds: lambda * w_e must clear the resistive error (Config_Derive: w_e > 3 * 0.1 * R * I / lambda =
+         * 59 rad/s electrical = 8.4 rad/s mechanical at 0.3 A), hence faster approach and homing than the
+         * generic defaults. All of this is provisional until the mechanism exists. */
+        cfg->motor.phase_resistance_ohm   = 2.3f;
+        cfg->motor.phase_inductance_h     = 0.86e-3f;
+        cfg->motor.phase_inductance_q_h   = 0.86e-3f;
+        cfg->motor.kt_nm_per_a            = 0.0368f;
+        cfg->motor.pole_pairs             = 7u;
+        cfg->motor.rated_current_a        = 0.4f;
+        cfg->motor.max_current_a          = 1.0f;
+
+        cfg->limits.max_phase_current_a   = 1.0f;
+        cfg->limits.max_iq_a              = 1.0f;
+        cfg->limits.max_rms_current_a     = 0.8f;   /* ceiling for short grips; rated continuous is 0.4 A */
+        cfg->current_sense.max_phase_current_a = 1.0f;
+
+        cfg->grip.approach_speed_rad_s    = 12.0f;
+        cfg->grip.approach_current_a      = 0.30f;
+        cfg->grip.grip_current_min_a      = 0.30f;
+        cfg->grip.grip_current_max_a      = 0.80f;
+        cfg->grip.hold_current_soft_a     = 0.30f;
+        cfg->grip.hold_current_medium_a   = 0.40f;
+        cfg->grip.hold_current_rigid_a    = 0.50f;
+        cfg->grip.hold_current_unknown_a  = 0.35f;
+        cfg->grip.compliance_probe_delta_a= 0.15f;
+        cfg->grip.homing_current_a        = 0.25f;
+        cfg->grip.homing_speed_rad_s      = 10.0f;
+        cfg->grip.release_speed_rad_s     = 12.0f;
+        cfg->grip.idle_current_a          = 0.10f;
+        cfg->control.align_current_a      = 0.25f;
+#endif
     }
 
     Config_Derive(cfg);

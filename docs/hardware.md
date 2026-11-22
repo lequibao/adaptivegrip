@@ -22,10 +22,76 @@ Either path can be built from the same firmware (`-DAG_MOTOR_BLDC=ON` selects th
 
 **B. BLDC / PMSM** - 6-switch inverter with the six gate signals exposed and three low-side shunts (ST X-NUCLEO-IHM08M1 class, Renesas MCI-LV-1 via an adapter, DRV8302/DRV8323 boards). Complementary PWM with 500 ns dead time from the GPT. [DESIGN]
 
-## Parts on the bench (2026-11-22)
+## Bench set-up A: SimpleFOCMini v2 (DRV8316) + 2804 gimbal motor
+
+Sources: SimpleFOC documentation for the Mini v2.3 and its connection page, TI DRV8316 datasheet SLVSF16
+(3x PWM truth table, current-sense section), DFRobot FIT1034 motor page. Items the sources do not state are
+marked **[VERIFY]**; check the silkscreen of the actual board before wiring.
+
+**Board [DOC].** DRV8316 in 3x PWM mode, hardware-configured (no SPI). Header row 1: `GND GND EN IN3 IN2 IN1`.
+Header row 2: `3.3V CS3 CS2 CS1 VCC/11`. Motor terminals M1/M2/M3, supply terminals + and - (5-35 V in the board
+table, 8 V minimum on the connection page), 8 A peak. `3.3V` is an **output** of the driver's regulator (20 mA):
+never connect it to the FPB's 3.3 V. Current sense: one low-side amplifier per phase, 150 mV/A, output at half
+the driver's reference with zero current (reference source not documented; expected 3.3 V, i.e. 1.65 V) **[VERIFY]**.
+`VCC/11` is the supply voltage divided by 11. `EN` is "driver enable", active high; which DRV8316 pin it drives
+is not documented **[VERIFY]**. No fault output on the header.
+
+**Wiring.**
+
+    SimpleFOCMini v2     FPB-RA6T3
+    ----------------------------------------------------
+    IN1                  P409  Arduino D5   (U PWM)
+    IN2                  P113  Arduino D6   (V PWM)
+    IN3                  P205  Pmod2-7      (W PWM)
+    EN                   P500  Arduino D4
+    CS1                  P000  Arduino A0
+    CS2                  P001  Arduino A1
+    CS3                  P002  Arduino A2
+    VCC/11               P004  Arduino A3
+    GND, GND             GND
+    3.3V                 not connected
+    M1 / M2 / M3         motor phases (any order; direction is fixed later with `set closing_dir`)
+    + / -                bench supply 12 V, current limit 0.5 A for the first power-up
+
+Leave D3, Pmod2-4 and D10 (low-side PWM, unconfigured in this build), A4 (PGAVSS000) and D2 (fault input, pulled
+up internally) unconnected.
+
+**Build.** `cmake ... -DAG_BOARD_SIMPLEFOC_MINI_V2=ON` selects: BLDC, three PWM outputs only, PGA bypassed with
+0.15 V/A scaling, bus voltage from `VCC/11`, zero-current calibration with the driver awake, and the 2804 motor
+profile. Flash with `python tools/flash.py build/ra6t3_sfmini`.
+
+**What is different with this driver.**
+
+- The amplifiers measure the low-side FETs, so a sample is only valid while that FET conducts: the existing
+  sampling just after the carrier trough is the right instant, and the highest-duty phase is rebuilt from the
+  other two when its low-side window gets short.
+- The zero is taken at `enable` with the driver awake and all three phases at 50 % duty, after 20 ms of settling.
+  With the driver disabled the CS pins carry no meaningful signal: `ia/ib/ic` in the telemetry are garbage in
+  DISABLED and that is expected.
+- Sign of the CS outputs is not documented in what could be read (the datasheet only gives VREF/2 +/- gain x I).
+  The build assumes "reads -I" like a bare low-side shunt (`-DAG_CSA_POLARITY`). If it is the other way round,
+  the current loop is positive feedback: `enable` trips the 1 A software limit within milliseconds, and `ident`
+  stops with "sense polarity reversed" and switches the stage off. Then rebuild with `-DAG_CSA_POLARITY=1.0f`.
+- Resolution is 5.4 mA per ADC count (0.15 V/A on a 3.3 V, 12-bit converter). At the 0.3 A this motor runs at,
+  that is about 55 counts of signal: usable for current control, coarse for the load-angle estimate. Averaging
+  or a different gain strap may be needed later.
+- No fault line: the DRV8316 protects itself (over-current, thermal) but the firmware cannot see it trip.
+- TI's datasheet notes a gain/offset error on phase B when it sinks large currents (see its errata); irrelevant
+  below 1 A, to be remembered if the readings of CS2 look odd.
+
+**Motor [DOC, not measured].** 2804 hollow-shaft gimbal motor with AS5600: 12N14P (7 pole pairs), 220 KV,
+"phase resistance" 2.3 ohm ("winding" 5.1 ohm), "phase inductance" 0.86 mH ("winding" 2.8 mH), flux 0.0035 Wb,
+delta wound, 12 V, rated 0.4 A, maximum 1 A, about 0.03 Nm. Kt per amp of iq = 1.5 x 7 x 0.0035 = 0.0368 Nm/A.
+These are in the firmware as the `2804` profile; `ident` measures R and L on the actual motor, and the current
+stays capped at 0.3 A until `verify_motor`. The listing may not match the motor in hand exactly.
+
+**AS5600 encoder.** 3.3 V, I2C (also PWM/analog), 12 bit. The gripper stays sensorless by design; the encoder is
+the ideal ground truth for checking the load-angle and position estimates and is not wired or read yet.
+
+## Other parts on the bench (2026-11-22)
 
 Figures quoted from memory of the TI and ST datasheets are **[VERIFY]** until checked against the datasheet of the
-exact board.
+exact board. The DRV8316 notes below are generic; set-up A above describes the board actually in use.
 
 **DRV8316 (BLDC).** Integrated 3-phase driver: three half-bridges, gate drive, protection and one current-sense
 amplifier per low-side FET. Each amplifier output (SOA/SOB/SOC) sits at half its reference voltage and moves by

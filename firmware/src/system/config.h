@@ -30,6 +30,10 @@ typedef struct
     uint8_t  channel_count;          /**< 3 for BLDC (U,V,W), 2 or 4 for stepper depending on topology. */
     uint16_t offset_cal_samples;     /**< Samples averaged for zero-current offset calibration. */
     float    offset_cal_tolerance_a; /**< Max |offset| accepted after calibration before AG_FAULT_OFFSET_CAL. */
+    bool     offset_cal_stage_on;    /**< Calibrate with the stage enabled at zero voltage (50 % duty everywhere).
+                                          Needed when the amplifiers live inside the driver and are only alive
+                                          while it is enabled (DRV8316: asleep = amplifiers off). */
+    uint16_t offset_cal_settle_samples; /**< Samples discarded after enabling the stage, before averaging. */
 } ag_current_sense_cfg_t;
 
 /** Electrical / magnetic motor parameters. */

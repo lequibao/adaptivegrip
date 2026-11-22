@@ -140,6 +140,7 @@ void Motor_Enable(motor_t *m)
     SyncField_Hold(&m->sf);
     SyncField_ForceCurrent(&m->sf, 0.0f);
     AdcCurrent_StartOffsetCal(&m->adc);
+    m->cal_settle = m->cfg->current_sense.offset_cal_stage_on ? m->cfg->current_sense.offset_cal_settle_samples : 0u;
     m->in_closed_loop = false;
     m->mode = MOTOR_MODE_DISABLED;
     m->seq  = MOTOR_SEQ_CALIBRATING;   /* ISR finishes calibration, enables the stage and goes IDLE */
@@ -285,11 +286,29 @@ bool Motor_ContactLatched(const motor_t *m)
 
 static void Motor_IsrCalibrating(motor_t *m, const ag_hal_adc_frame_t *frame)
 {
-    PowerStage_Enable(&m->ps, false);
+    if (m->cfg->current_sense.offset_cal_stage_on)
+    {
+        /* Amplifiers inside the driver: the zero has to be taken with the driver awake and every phase at 50 %
+         * duty (zero voltage across the windings, low-side switches conducting at the sampling instant). */
+        if (!PowerStage_IsEnabled(&m->ps))
+        {
+            PowerStage_Enable(&m->ps, true);   /* applies the zero vector */
+        }
+        if (m->cal_settle > 0u)
+        {
+            m->cal_settle--;                   /* wake-up and amplifier settling */
+            return;
+        }
+    }
+    else
+    {
+        PowerStage_Enable(&m->ps, false);
+    }
     if (AdcCurrent_OffsetCalStep(&m->adc, frame))
     {
         if (!AdcCurrent_CalOk(&m->adc))
         {
+            PowerStage_Enable(&m->ps, false);
             Fault_Raise(AG_FAULT_OFFSET_CAL);
             m->seq = MOTOR_SEQ_OFF;
             return;
@@ -319,8 +338,15 @@ static void Motor_IsrIdent(motor_t *m, float vbus)
             FOC_SetGains(&m->foc, m->cfg->control.current_kp, m->cfg->control.current_ki);
             m->current_cap = Motor_ComputeCap(m);
             Observer_Init(&m->obs, m->cfg, m->dt_isr);
+            Motor_Idle(m);
         }
-        Motor_Idle(m);
+        else
+        {
+            /* A failed identification means the winding or the current measurement is not what the current
+             * loop assumes (open phase, dead or inverted sensing). Closing the loop on it can run away: with
+             * inverted feedback the regulator is positive feedback. Leave the stage off. */
+            Motor_Disable(m);
+        }
     }
 }
 

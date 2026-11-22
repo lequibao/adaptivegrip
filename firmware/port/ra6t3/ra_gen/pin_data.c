@@ -16,14 +16,20 @@ static const ioport_pin_cfg_t g_bsp_pin_cfg_data[] =
     { .pin = AG_PIN_DAC0,      .pin_cfg = IOPORT_CFG_ANALOG_ENABLE },
     { .pin = AG_PIN_DAC1,      .pin_cfg = IOPORT_CFG_ANALOG_ENABLE },
 
-    /* PWM outputs */
+    /* PWM outputs. With AG_PWM_3X (driver with one PWM input per phase and its own dead time, e.g. DRV8316 in
+     * 3x mode) only the three high-side signals leave the MCU: the low-side pins stay unconfigured (Hi-Z). The
+     * timers still run in complementary mode; the dead time only shifts the unused low-side edges. */
     { .pin = AG_PIN_PWM_UH_A1, .pin_cfg = IOPORT_CFG_PERIPHERAL_PIN | IOPORT_PERIPHERAL_GPT1 | IOPORT_CFG_DRIVE_HIGH },
-    { .pin = AG_PIN_PWM_UL_A2, .pin_cfg = IOPORT_CFG_PERIPHERAL_PIN | IOPORT_PERIPHERAL_GPT1 | IOPORT_CFG_DRIVE_HIGH },
     { .pin = AG_PIN_PWM_VH_B1, .pin_cfg = IOPORT_CFG_PERIPHERAL_PIN | IOPORT_PERIPHERAL_GPT1 | IOPORT_CFG_DRIVE_HIGH },
+#if !(defined(AG_PWM_3X) && (AG_DEFAULT_MOTOR_TYPE == 1))
+    { .pin = AG_PIN_PWM_UL_A2, .pin_cfg = IOPORT_CFG_PERIPHERAL_PIN | IOPORT_PERIPHERAL_GPT1 | IOPORT_CFG_DRIVE_HIGH },
     { .pin = AG_PIN_PWM_VL_B2, .pin_cfg = IOPORT_CFG_PERIPHERAL_PIN | IOPORT_PERIPHERAL_GPT1 | IOPORT_CFG_DRIVE_HIGH },
+#endif
 #if AG_DEFAULT_MOTOR_TYPE == 1
     { .pin = AG_PIN_PWM_WH,    .pin_cfg = IOPORT_CFG_PERIPHERAL_PIN | IOPORT_PERIPHERAL_GPT0 | IOPORT_CFG_DRIVE_HIGH },
+ #if !defined(AG_PWM_3X)
     { .pin = AG_PIN_PWM_WL,    .pin_cfg = IOPORT_CFG_PERIPHERAL_PIN | IOPORT_PERIPHERAL_GPT0 | IOPORT_CFG_DRIVE_HIGH },
+ #endif
 #endif
 
     /* power stage control */

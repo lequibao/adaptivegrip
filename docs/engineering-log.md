@@ -120,6 +120,25 @@ resistors; motor data to follow. See `hardware.md` for what each needs. In short
 - L298N: bipolar bridges, one sense pin per bridge, large and current-dependent voltage drop. Usable for the
   stepper but the weakest link for motor-as-sensor work; needs firmware that does not exist yet (below).
 
+**BLDC set-up fixed (same day).** The BLDC driver is a SimpleFOCMini v2 (DRV8316, 3x PWM, 150 mV/A low-side
+amplifiers, `VCC/11` supply sense, no fault pin) and the motor a 2804 hollow-shaft gimbal motor with AS5600
+(7 pole pairs, 2.3 ohm, 0.86 mH, 0.0035 Wb, 1 A maximum, datasheet values). Facts and wiring in `hardware.md`
+set-up A, steps in `bringup.md` 1b. Firmware consequences, all behind build options so the generic defaults and
+the simulation are untouched:
+- `-DAG_BOARD_SIMPLEFOC_MINI_V2=ON` preset: BLDC, `AG_PWM_3X` (low-side PWM pins left Hi-Z), external amplifiers
+  at 0.15 V/A, bus voltage from A3 x 11, motor profile `2804`.
+- Zero-current calibration with the stage on (`offset_cal_stage_on`, 20 ms settle): the driver's amplifiers are
+  off while it is disabled, so the old stage-off calibration would have averaged a dead signal. Tolerance widened
+  to +/-100 mV at the pin because the zero follows the driver's reference, not ours.
+- `ident` fails on a clearly negative current ("sense polarity reversed") instead of ramping on, and a failed
+  identification now switches the stage off. The host test written for this showed why that matters: back in
+  idle the current loop ran on the inverted measurement and the real current doubled within a millisecond.
+- Motor profile currents sit at or below the 1 A maximum; approach and homing speeds are raised (12 and
+  10 rad/s) so the back-EMF clears the resistive error floor (8.4 rad/s mechanical at 0.3 A for this flux).
+- `tools/flash.py <build dir>` flashes any variant with the probe pinned.
+Host suite: 243 checks. The preset build boots on the board with `motor=bldc`, `faults=0x0`; the driver is not
+wired yet, so nothing beyond that is verified. Unknowns: sign of the CS outputs, what EN drives, the CS reference.
+
 Earlier notes from the same day, before the parts were named:
 - `config.c` selects `AG_SENSE_INLINE_BIDIRECTIONAL` for the stepper while `hardware.md` describes low-side
   per-leg shunts; an in-line phase shunt cannot be wired to the PGA (it rides on the bridge output voltage).
@@ -132,8 +151,10 @@ Earlier notes from the same day, before the parts were named:
 
 ## Open items
 
-- [ ] DRV8316: which board and variant (SPI "R" or hardware-pin "T"), its PWM mode, amplifier gain and reference
-      voltage; then **[bench]** amplifier sign and scale with a known DC current.
+- [ ] **[bench]** SimpleFOCMini v2: `vbus` reading, CS zero level with the driver awake, CS sign, `ident` result
+      against the datasheet R/L, behaviour of EN (sleep or Hi-Z) — `bringup.md` 1b.
+- [ ] Read the AS5600 (I2C) as ground truth for the position and load-angle estimates.
+- [ ] Current resolution with 0.15 V/A is 5.4 mA/count: decide on oversampling once real noise is seen.
 - [ ] L298N stepper path: per-leg shunts on the two sense pins of each chip (4 signals, only 3 PGA inputs) or one
       shunt per bridge read unsigned; saturation-drop compensation in the voltage model; `config.c` stepper
       default topology; the HAL's fixed trough sampling.

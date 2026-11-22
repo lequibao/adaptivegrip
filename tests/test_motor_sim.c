@@ -224,10 +224,55 @@ static void BldcTests(void)
     CHECK(Fault_Get() == 0u);
 }
 
+/* Drivers with their own current-sense amplifiers (DRV8316): zero taken with the stage on, polarity check. */
+static void DriverSenseTests(void)
+{
+    Setup(AG_MOTOR_TYPE_BLDC, 0.105f);
+    s_cfg.current_sense.offset_cal_stage_on       = true;
+    s_cfg.current_sense.offset_cal_settle_samples = 400u;   /* 20 ms at 20 kHz */
+
+    Motor_Enable(&s_motor);
+    HostHal_RunMs(10);
+    CHECK(AG_HAL_PwmIsEnabled());                 /* driver awake during the calibration */
+    CHECK(!Motor_IsReady(&s_motor));              /* still settling */
+    HostHal_RunMs(90);                            /* 20 ms settle + 512 samples = 46 ms */
+    CHECK(Motor_IsReady(&s_motor));
+    CHECK(Fault_Get() == 0u);
+    motor_state_t ms;
+    Motor_Snapshot(&s_motor, &ms);
+    CHECK_NEAR(ms.i_dq.x, 0.0f, 0.03);            /* zero vector: no current, rotor undisturbed */
+    CHECK_NEAR(ms.i_dq.y, 0.0f, 0.03);
+    CHECK(fabsf(s_sim.omega_m) < 0.05f);
+
+    /* Inverted current measurement: identification must stop on the sign, long before any current limit. */
+    for (uint8_t ch = 0; ch < 3u; ch++)
+    {
+        CurrentSense_SetPolarity(&s_motor.adc.cs, ch, 1.0f);   /* the plant's low-side shunts read -I */
+    }
+    Motor_StartIdent(&s_motor, 0.3f);
+    float i_peak = 0.0f;
+    for (int k = 0; k < 4000 && !Motor_IdentDone(&s_motor); k++)
+    {
+        HostHal_RunMs(1);
+        if (fabsf(s_sim.i_a) > i_peak) { i_peak = fabsf(s_sim.i_a); }
+    }
+    CHECK(Motor_IdentDone(&s_motor));
+    const motor_ident_t *id = Motor_IdentResult(&s_motor);
+    CHECK(id->state == IDENT_FAILED);
+    CHECK_MSG(strstr(id->fail_reason, "polarity") != NULL, "reason: %s", id->fail_reason);
+    CHECK_MSG(i_peak < 0.3f, "real current reached %g A before the check fired", (double) i_peak);
+    CHECK((Fault_Get() & (AG_FAULT_OVERCURRENT_SW | AG_FAULT_OVERCURRENT_HW)) == 0u);
+    CHECK(!s_cfg.motor.rl_measured);
+    CHECK(!Motor_IsEnabled(&s_motor));            /* stage off: no current loop on a measurement known to be wrong */
+    CHECK(!AG_HAL_PwmIsEnabled());
+}
+
 void Test_MotorSim(void)
 {
     TEST_SUITE("motor_sim (stepper)");
     StepperTests();
     TEST_SUITE("motor_sim (bldc)");
     BldcTests();
+    TEST_SUITE("motor_sim (driver-integrated current sense)");
+    DriverSenseTests();
 }
