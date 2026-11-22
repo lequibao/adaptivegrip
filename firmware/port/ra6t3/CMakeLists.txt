@@ -27,7 +27,9 @@ endif()
 # ON: the driver supplies amplified signals itself (DRV8316 SOA/SOB/SOC on A0/A1/A2); the PGA is bypassed.
 option(AG_SENSE_EXTERNAL_CSA "Phase currents come from the driver's own amplifier outputs; bypass the internal PGA" OFF)
 set(AG_CSA_V_PER_A "0.15f" CACHE STRING "External amplifier gain at the ADC pin in V/A (DRV8316: 0.15, 0.3, 0.6 or 1.2)")
-set(AG_CSA_POLARITY "-1.0f" CACHE STRING "+1.0f if the amplifier output rises for current flowing into the motor, else -1.0f (verify on the bench)")
+# DRV8316 measured on the bench (2026-11-22): the output of the phase that sources current into the motor rises.
+set(AG_CSA_POLARITY "1.0f" CACHE STRING "+1.0f if the amplifier output rises for current flowing into the motor (DRV8316), else -1.0f")
+option(AG_SENSE_SWAP_VW "Current signal of phase V is on A2 and of phase W on A1" OFF)
 
 # Drivers with one PWM input per phase (DRV8316 in 3x mode, SimpleFOCMini): only the high-side signals are routed.
 option(AG_PWM_3X "BLDC driver takes three PWM signals; leave the low-side PWM pins unconfigured" OFF)
@@ -93,6 +95,9 @@ if(AG_SENSE_EXTERNAL_CSA)
 endif()
 if(AG_PWM_3X)
     target_compile_definitions(adaptivegrip.elf PRIVATE AG_PWM_3X=1)
+endif()
+if(AG_SENSE_SWAP_VW)
+    target_compile_definitions(adaptivegrip.elf PRIVATE AG_SENSE_SWAP_VW=1)
 endif()
 if(AG_MOTOR_PROFILE STREQUAL "2804")
     target_compile_definitions(adaptivegrip.elf PRIVATE AG_CFG_MOTOR_PROFILE_2804=1)

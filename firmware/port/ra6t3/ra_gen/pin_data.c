@@ -3,7 +3,9 @@
 #include "r_ioport.h"
 #include "bsp_pin_cfg.h"
 
-/* GPT channels 0-3 use the GPT1 pin function group, channels 4-9 (and GTETRG/GTADSM) the GPT0 group. */
+/* Every GTIOCnA/B output used here (channels 1, 2 and 4) is in the GPT1 pin function group (PSEL 3); only
+ * GTETRGA on P105 is in the GPT0 group (PSEL 2). Checked against the FSP pin mapping (PinCfgR7FA6T3xxxxFM.xml)
+ * after P205 was found dead on the bench with the GPT0 group, 2026-11-22. */
 static const ioport_pin_cfg_t g_bsp_pin_cfg_data[] =
 {
     /* analog */
@@ -26,9 +28,9 @@ static const ioport_pin_cfg_t g_bsp_pin_cfg_data[] =
     { .pin = AG_PIN_PWM_VL_B2, .pin_cfg = IOPORT_CFG_PERIPHERAL_PIN | IOPORT_PERIPHERAL_GPT1 | IOPORT_CFG_DRIVE_HIGH },
 #endif
 #if AG_DEFAULT_MOTOR_TYPE == 1
-    { .pin = AG_PIN_PWM_WH,    .pin_cfg = IOPORT_CFG_PERIPHERAL_PIN | IOPORT_PERIPHERAL_GPT0 | IOPORT_CFG_DRIVE_HIGH },
+    { .pin = AG_PIN_PWM_WH,    .pin_cfg = IOPORT_CFG_PERIPHERAL_PIN | IOPORT_PERIPHERAL_GPT1 | IOPORT_CFG_DRIVE_HIGH },
  #if !defined(AG_PWM_3X)
-    { .pin = AG_PIN_PWM_WL,    .pin_cfg = IOPORT_CFG_PERIPHERAL_PIN | IOPORT_PERIPHERAL_GPT0 | IOPORT_CFG_DRIVE_HIGH },
+    { .pin = AG_PIN_PWM_WL,    .pin_cfg = IOPORT_CFG_PERIPHERAL_PIN | IOPORT_PERIPHERAL_GPT1 | IOPORT_CFG_DRIVE_HIGH },
  #endif
 #endif
 

@@ -35,7 +35,10 @@ typedef struct
     ag_lpf_t vbus_filter;
     bool     vbus_measured;
     bool     overcurrent;
+    uint8_t  over_count;                 /**< Consecutive frames above the software limit. */
     uint8_t  discarded_leg;              /**< BLDC: which leg was reconstructed this frame (3 = none). */
+    float    common_mode_a;              /**< BLDC, three sensors: mean of the three readings this frame. */
+    float    common_mode_peak_a;         /**< Largest |common mode| seen since start-up (diagnostic). */
 } adc_current_t;
 
 void AdcCurrent_Init(adc_current_t *ac, const ag_config_t *cfg, float loop_dt, float vbus_divider_ratio);

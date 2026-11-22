@@ -35,12 +35,20 @@ static void Config_CommonDefaults(ag_config_t *cfg)
 #endif
     cfg->current_sense.offset_cal_stage_on       = false;
     cfg->current_sense.offset_cal_settle_samples = 0u;
+    cfg->current_sense.remove_common_mode        = false;
+    cfg->current_sense.overcurrent_samples       = 1u;
 #ifdef AG_CFG_CSA_V_PER_A
     /* Driver-integrated amplifiers sleep with the driver: wake it, wait 20 ms at 20 kHz, then average. */
     cfg->current_sense.offset_cal_stage_on       = true;
     cfg->current_sense.offset_cal_settle_samples = 400u;
     /* The zero sits at half the driver's own reference, which is not our ADC reference: accept +/-100 mV. */
     cfg->current_sense.offset_cal_tolerance_a    = 0.1f / (AG_CFG_CSA_V_PER_A);
+    /* Seen with the DRV8316 on the bench: about once in tens of thousands of samples all three amplifier
+     * outputs read ~0.2 V low for a single sample (-1.2 A on every phase at once, which no winding can do).
+     * The common-mode part is removed, and the software trip waits for a second consecutive sample (100 us;
+     * the driver's own over-current protection is the fast path). */
+    cfg->current_sense.remove_common_mode        = true;
+    cfg->current_sense.overcurrent_samples       = 2u;
 #endif
     cfg->current_sense.adc_reference_v        = 3.3f;
     cfg->current_sense.adc_full_scale         = 4095u;
@@ -207,11 +215,15 @@ void Config_LoadDefaults(ag_config_t *cfg, ag_motor_type_t motor_type)
          * the 0.3 A cap rules until `verify_motor`. Every current below respects the 1 A maximum.
          *
          * Speeds: lambda * w_e must clear the resistive error (Config_Derive: w_e > 3 * 0.1 * R * I / lambda =
-         * 59 rad/s electrical = 8.4 rad/s mechanical at 0.3 A), hence faster approach and homing than the
-         * generic defaults. All of this is provisional until the mechanism exists. */
-        cfg->motor.phase_resistance_ohm   = 2.3f;
-        cfg->motor.phase_inductance_h     = 0.86e-3f;
-        cfg->motor.phase_inductance_q_h   = 0.86e-3f;
+         * 100 rad/s electrical = 14 rad/s mechanical at 0.3 A with the measured 3.9 ohm), hence much faster
+         * approach and homing than the generic defaults. Motor-side speeds this high only make sense behind a
+         * reduction; all of this is provisional until the mechanism exists. */
+        /* R and L as `ident` measured them on the bench through the DRV8316 (2026-11-22): 3.91 ohm, 1.08 mH.
+         * That resistance is what the controller sees, driver losses and dead time included; the datasheet
+         * says 2.3 ohm / 0.86 mH for the winding alone. */
+        cfg->motor.phase_resistance_ohm   = 3.9f;
+        cfg->motor.phase_inductance_h     = 1.08e-3f;
+        cfg->motor.phase_inductance_q_h   = 1.08e-3f;
         cfg->motor.kt_nm_per_a            = 0.0368f;
         cfg->motor.pole_pairs             = 7u;
         cfg->motor.rated_current_a        = 0.4f;
@@ -222,7 +234,7 @@ void Config_LoadDefaults(ag_config_t *cfg, ag_motor_type_t motor_type)
         cfg->limits.max_rms_current_a     = 0.8f;   /* ceiling for short grips; rated continuous is 0.4 A */
         cfg->current_sense.max_phase_current_a = 1.0f;
 
-        cfg->grip.approach_speed_rad_s    = 12.0f;
+        cfg->grip.approach_speed_rad_s    = 20.0f;
         cfg->grip.approach_current_a      = 0.30f;
         cfg->grip.grip_current_min_a      = 0.30f;
         cfg->grip.grip_current_max_a      = 0.80f;
@@ -232,8 +244,8 @@ void Config_LoadDefaults(ag_config_t *cfg, ag_motor_type_t motor_type)
         cfg->grip.hold_current_unknown_a  = 0.35f;
         cfg->grip.compliance_probe_delta_a= 0.15f;
         cfg->grip.homing_current_a        = 0.25f;
-        cfg->grip.homing_speed_rad_s      = 10.0f;
-        cfg->grip.release_speed_rad_s     = 12.0f;
+        cfg->grip.homing_speed_rad_s      = 16.0f;
+        cfg->grip.release_speed_rad_s     = 20.0f;
         cfg->grip.idle_current_a          = 0.10f;
         cfg->control.align_current_a      = 0.25f;
 #endif

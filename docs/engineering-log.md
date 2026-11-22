@@ -139,6 +139,50 @@ the simulation are untouched:
 Host suite: 243 checks. The preset build boots on the board with `motor=bldc`, `faults=0x0`; the driver is not
 wired yet, so nothing beyond that is verified. Unknowns: sign of the CS outputs, what EN drives, the CS reference.
 
+**First run with the driver and motor wired [bench].** Supply 12 V. Everything below was measured through the
+RTT console, SWD register access and the new current-loop trace (`tools/trace_dump.py`).
+
+*What the board does.* `VCC/11` reads 12.1 V with the driver awake (11.5 V asleep). EN low puts the DRV8316 to
+sleep: the CS pins fall to about 0 V and come back to 1.658 V within 5 ms of EN going high. The zero level is the
+same on all three (1.656-1.660 V), noise about +/-3 mV (+/-20 mA).
+
+*Four firmware faults found and fixed, in the order they showed up:*
+1. **Phase W never switched.** P205 was configured with the GPT0 pin-function group; every GTIOC output on this
+   chip is in the GPT1 group (confirmed in the FSP pin mapping; only GTETRGA on P105 is GPT0). Symptom: with all
+   phases "at 50 %" about 1.2 A circulated (0.6 / 1.2 / 0.6 A, summing to zero) and `enable` failed with
+   `offset_cal`. `pin_data.c`.
+2. **Every BLDC voltage was inverted.** `R_GPT_THREE_PHASE_DutyCycleSet()` takes the raw compare value (high time
+   = period - compare), unlike `R_GPT_DutyCycleSet()`; the HAL passed the duty. With the current sign correct this
+   made the current loop positive feedback: 1 A trip a few milliseconds after `enable`. `hal_ra6t3.c`.
+3. **Sense polarity is +1 on the DRV8316**, not -1 as assumed: raising one phase to 60 % duty by hand raised that
+   phase's CS output by 30 mV (+0.2 A) and lowered the other two by 15 mV each. Default changed.
+4. **Sense phases V and W are crossed relative to the PWM phases** in the present wiring: the D6 output is
+   measured on A2 and the Pmod2-7 output on A1. Handled with `-DAG_SENSE_SWAP_VW=ON` until the wiring is checked
+   (either IN2/IN3 or CS2/CS3 are swapped against the table in `hardware.md`).
+
+*Single-sample glitch on the current inputs.* Roughly once in tens of thousands of samples all three sense
+inputs read about 0.2 V low (near 1.47 V whatever their level before) for exactly one sample: -1.2 A on every
+phase at once, which violates Kirchhoff, so it is not current. EN is high and the PWM pins are in the normal state
+at that instant; the bus-voltage channel of the same scan is only 0.5 % low. Origin not established (driver
+outputs or the MCU's sample-and-hold; a scope on a CS pin would tell). It tripped the 1 A software limit within a
+second of every `enable`. Defences, enabled for driver-integrated amplifiers only: the common-mode part of the
+three readings is removed (`remove_common_mode`) and the software trip needs two consecutive samples
+(`overcurrent_samples = 2`). After that: 25 s enabled with a glitch recorded and no trip.
+
+*Results.* `enable`: calibration passes, idle current 0.10 A held. `ident`: 3.91 ohm / 1.08 mH and 4.00 ohm /
+1.05 mH on two runs (datasheet 2.3 ohm / 0.86 mH; the measured resistance includes the driver and dead-time loss,
+a multimeter reading of the winding would separate them). `home`: field rotated 1.53 rad at up to 7.8 rad/s with
+0.25 A, no fault, stops cleanly without an end stop; the estimated back-EMF rose from 0.05 V at rest to 0.23 V at
+7.8 rad/s (lambda x omega = 0.19 V expected), so the rotor followed. Not confirmed by eye or by the encoder.
+
+*Consequence for the application.* With 3.9 ohm and 3.5 mWb the back-EMF only clears the resistive uncertainty
+above about 100 rad/s electrical (14 rad/s at the motor). The load-angle estimate was not valid during the homing
+move (`angle_valid=0`). Motor-as-sensor contact detection with this motor needs either a reduction (motor fast,
+finger slow) or a better handle on the resistive term. Profile speeds raised to 20 / 16 rad/s meanwhile.
+
+*Tooling added.* Current-loop black box in the HAL (last 256 samples with pin states and bus voltage, frozen at
+stage-off or 96 samples after an impossible sample) and `tools/trace_dump.py`. Host suite: 252 checks.
+
 Earlier notes from the same day, before the parts were named:
 - `config.c` selects `AG_SENSE_INLINE_BIDIRECTIONAL` for the stepper while `hardware.md` describes low-side
   per-leg shunts; an in-line phase shunt cannot be wired to the PGA (it rides on the bridge output voltage).
@@ -151,8 +195,14 @@ Earlier notes from the same day, before the parts were named:
 
 ## Open items
 
-- [ ] **[bench]** SimpleFOCMini v2: `vbus` reading, CS zero level with the driver awake, CS sign, `ident` result
-      against the datasheet R/L, behaviour of EN (sleep or Hi-Z) — `bringup.md` 1b.
+- [ ] Check the wiring against `hardware.md`: IN2/IN3 or CS2/CS3 are crossed (built with `AG_SENSE_SWAP_VW`).
+- [ ] Origin of the single-sample common-mode glitch on the CS inputs (scope on a CS pin; try the ADC without
+      sample-and-hold).
+- [ ] Winding resistance with a multimeter, to split the 3.9 ohm seen by `ident` into motor and driver parts.
+- [ ] Confirm by eye or with the AS5600 that the rotor follows the field (quarter turn on `home`).
+- [ ] Back-EMF is too small for load-angle sensing below ~14 rad/s at the motor: gearing, or dead-time /
+      resistance compensation in the voltage model.
+- [ ] A start-up self-test that finds the phase order and sign of the sense channels automatically.
 - [ ] Read the AS5600 (I2C) as ground truth for the position and load-angle estimates.
 - [ ] Current resolution with 0.15 V/A is 5.4 mA/count: decide on oversampling once real noise is seen.
 - [ ] L298N stepper path: per-leg shunts on the two sense pins of each chip (4 signals, only 3 PGA inputs) or one

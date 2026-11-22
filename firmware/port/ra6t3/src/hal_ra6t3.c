@@ -40,6 +40,28 @@ static uint32_t s_time_cycles;   /* CYCCNT value already converted into s_time_u
 static uint32_t s_time_us;
 
 #define AG_STACK_FILL 0xA5A5A5A5u
+
+/* Black box: the last AG_TRACE_LEN current-loop samples taken while the outputs were enabled. It stops
+ * advancing when the stage is switched off, so after a trip it holds the run-up to it, and it also stops
+ * AG_TRACE_POST samples after the first "impossible" sample (a sense input far below its zero level), so the
+ * moments before and after a glitch survive even if nothing trips. Re-armed at every enable. Read over SWD
+ * with tools/trace_dump.py; costs 4 KB of RAM and a few cycles per interrupt. */
+#define AG_TRACE_LEN        256u
+#define AG_TRACE_POST       96u
+#define AG_TRACE_LOW_COUNTS 1900u   /* 1.53 V: about 0.85 A below the zero of a 150 mV/A amplifier */
+typedef struct
+{
+    uint16_t raw[3];    /* ADC counts, phase order U V W (after any channel swap) */
+    uint16_t high[3];   /* commanded high-time counts per phase for the following period */
+    uint16_t vbus;      /* ADC counts of the bus-voltage input (AN004): a reference for the ADC itself */
+    uint16_t pins;      /* bit0 EN, bit1 PWM U, bit2 PWM V, bit3 PWM W pin level, bit4 counting up */
+} ag_trace_sample_t;
+volatile uint32_t  g_trace_count;                 /* samples written since reset */
+volatile uint32_t  g_trace_glitches;              /* samples with a sense input below AG_TRACE_LOW_COUNTS */
+volatile uint16_t  g_trace_post;                  /* samples left before the freeze, 0 = not triggered */
+volatile bool      g_trace_frozen;
+static uint32_t    s_trace_since_enable;          /* the trigger ignores the driver's wake-up (first 100 ms) */
+ag_trace_sample_t  g_trace[AG_TRACE_LEN];
 extern uint32_t __StackLimit;
 
 static uint8_t  s_tx[UART_RING];
@@ -110,13 +132,19 @@ static void Pga_ConfigureDifferential(uint8_t channel_mask, uint8_t dg)
 static void Pwm_WriteDuties(void)
 {
 #if AG_DEFAULT_MOTOR_TYPE == 1
+    /* R_GPT_THREE_PHASE_DutyCycleSet() takes the raw compare value, not a duty: GTIOCA is high while the counter
+     * is above it, so high time = period - compare (unlike R_GPT_DutyCycleSet, which converts for us). Passing
+     * the duty straight through inverted every phase voltage; found on the bench 2026-11-22 when the current
+     * loop ran away. The API also rejects 0 and values >= period, which would silently keep the old duty. */
     three_phase_duty_cycle_t d;
-    d.duty[THREE_PHASE_CHANNEL_U] = s_duty_counts[0];
-    d.duty[THREE_PHASE_CHANNEL_V] = s_duty_counts[1];
-    d.duty[THREE_PHASE_CHANNEL_W] = s_duty_counts[2];
-    d.duty_buffer[THREE_PHASE_CHANNEL_U] = s_duty_counts[0];
-    d.duty_buffer[THREE_PHASE_CHANNEL_V] = s_duty_counts[1];
-    d.duty_buffer[THREE_PHASE_CHANNEL_W] = s_duty_counts[2];
+    for (uint8_t ch = 0; ch < 3u; ch++)
+    {
+        uint32_t high = s_duty_counts[ch];
+        if (high < 1u)                           { high = 1u; }
+        if (high > (AG_PWM_PERIOD_COUNTS - 1u))  { high = AG_PWM_PERIOD_COUNTS - 1u; }
+        d.duty[ch]        = AG_PWM_PERIOD_COUNTS - high;
+        d.duty_buffer[ch] = d.duty[ch];
+    }
     (void) R_GPT_THREE_PHASE_DutyCycleSet(&g_three_phase_ctrl, &d);
 #else
     (void) R_GPT_DutyCycleSet(&g_gpt_u_ctrl, s_duty_counts[0], GPT_IO_PIN_GTIOCA);
@@ -165,12 +193,47 @@ void adc0_callback(adc_callback_args_t *p_args)
     }
     ag_hal_adc_frame_t frame;
     uint16_t v = 0u;
+    /* Phase order of the sense inputs. AG_SENSE_SWAP_VW: the signal for phase V arrives on A2 and the one for
+     * phase W on A1 (found on the bench with the SimpleFOCMini v2 wiring, 2026-11-22). */
+#if defined(AG_SENSE_SWAP_VW)
+    (void) R_ADC_Read(&g_adc0_ctrl, ADC_CHANNEL_0, &v); frame.raw[0] = v;
+    (void) R_ADC_Read(&g_adc0_ctrl, ADC_CHANNEL_2, &v); frame.raw[1] = v;
+    (void) R_ADC_Read(&g_adc0_ctrl, ADC_CHANNEL_1, &v); frame.raw[2] = v;
+#else
     (void) R_ADC_Read(&g_adc0_ctrl, ADC_CHANNEL_0, &v); frame.raw[0] = v;
     (void) R_ADC_Read(&g_adc0_ctrl, ADC_CHANNEL_1, &v); frame.raw[1] = v;
     (void) R_ADC_Read(&g_adc0_ctrl, ADC_CHANNEL_2, &v); frame.raw[2] = v;
+#endif
     frame.raw[3] = 0u;
     (void) R_ADC_Read(&g_adc0_ctrl, ADC_CHANNEL_4, &v); frame.vbus_raw = v;
     (void) R_ADC_Read(&g_adc0_ctrl, ADC_CHANNEL_5, &v); frame.aux_raw  = v;
+    if (s_outputs_enabled && !g_trace_frozen)
+    {
+        ag_trace_sample_t *t = &g_trace[g_trace_count % AG_TRACE_LEN];
+        t->raw[0]  = frame.raw[0];      t->raw[1]  = frame.raw[1];      t->raw[2]  = frame.raw[2];
+        t->high[0] = s_duty_counts[0];  t->high[1] = s_duty_counts[1];  t->high[2] = s_duty_counts[2];
+        t->vbus    = frame.vbus_raw;
+        t->pins    = (uint16_t) (((R_PORT5->PIDR >> 0) & 1u)
+                               | (((R_PORT4->PIDR >> 9) & 1u) << 1)
+                               | (((R_PORT1->PIDR >> 13) & 1u) << 2)
+                               | (((R_PORT2->PIDR >> 5) & 1u) << 3)
+                               | ((R_GPT1->GTST_b.TUCF & 1u) << 4));
+        g_trace_count++;
+        s_trace_since_enable++;
+#if defined(AG_SENSE_EXTERNAL_CSA)
+        if ((s_trace_since_enable > 2000u) &&
+            ((frame.raw[0] < AG_TRACE_LOW_COUNTS) || (frame.raw[1] < AG_TRACE_LOW_COUNTS) || (frame.raw[2] < AG_TRACE_LOW_COUNTS)))
+        {
+            g_trace_glitches++;
+            if (g_trace_post == 0u) { g_trace_post = AG_TRACE_POST; }
+        }
+#endif
+        if (g_trace_post != 0u)
+        {
+            g_trace_post--;
+            if (g_trace_post == 0u) { g_trace_frozen = true; }
+        }
+    }
     frame.channel_count  = s_init.sense_channel_count;
     frame.timestamp_us   = AG_HAL_TimeUs();
 
@@ -300,6 +363,7 @@ void AG_HAL_PwmEnable(bool enable)
     if (enable)
     {
         s_killed = false;
+        if (!s_outputs_enabled) { g_trace_post = 0u; g_trace_frozen = false; s_trace_since_enable = 0u; }   /* re-arm the black box */
         Pwm_WriteDuties();
         (void) R_POEG_Reset(&g_poeg0_ctrl);          /* release the software disable */
         R_IOPORT_PinWrite(&g_ioport_ctrl, AG_PIN_DRV_ENABLE, BSP_IO_LEVEL_HIGH);

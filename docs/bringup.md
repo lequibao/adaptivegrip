@@ -58,7 +58,10 @@ If the first flash misbehaves, confirm the clock tree: with `telemetry off`, `st
 ## 1b. SimpleFOCMini v2 + 2804 motor: first steps
 
 For this set-up (wiring and background in [hardware.md](hardware.md), set-up A) sections 2 and 3 below change as
-follows. Build with `-DAG_BOARD_SIMPLEFOC_MINI_V2=ON`, flash with `python tools/flash.py build/ra6t3_sfmini`.
+follows. Build with `-DAG_BOARD_SIMPLEFOC_MINI_V2=ON` (plus `-DAG_SENSE_SWAP_VW=ON` while phases 2 and 3 are
+crossed in the wiring), flash with `python tools/flash.py build/ra6t3_sfmini`. Steps 1-5 passed on 2026-11-22
+(engineering log). After any trip, `python tools/trace_dump.py build/ra6t3_sfmini` shows the last 12.8 ms of raw
+current samples before the stage went off.
 
 1. Wire signals and grounds with the driver supply **off**. `status` must show `motor=bldc`, `faults=0x0`.
 2. Supply on, 12 V, limit 0.5 A, motor **not** connected. `status` must show `vbus` within about 0.5 V of the

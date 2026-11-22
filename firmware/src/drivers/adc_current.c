@@ -61,6 +61,9 @@ void AdcCurrent_Init(adc_current_t *ac, const ag_config_t *cfg, float loop_dt, f
     AG_LPF_Init(&ac->vbus_filter, 200.0f, loop_dt);
     AG_LPF_Reset(&ac->vbus_filter, ac->vbus_v);
     ac->overcurrent   = false;
+    ac->over_count    = 0u;
+    ac->common_mode_a = 0.0f;
+    ac->common_mode_peak_a = 0.0f;
     ac->discarded_leg = 3u;
 }
 
@@ -84,6 +87,19 @@ static void AdcCurrent_Bldc(adc_current_t *ac, const power_stage_t *ps, uint8_t 
             if (hi == 0u)      { ia = -(ib + ic); }
             else if (hi == 1u) { ib = -(ia + ic); }
             else               { ic = -(ia + ib); }
+        }
+        else
+        {
+            /* All three legs measured: whatever they have in common is not current. */
+            float cm = (ia + ib + ic) * (1.0f / 3.0f);
+            ac->common_mode_a = cm;
+            if (AG_Abs(cm) > ac->common_mode_peak_a) { ac->common_mode_peak_a = AG_Abs(cm); }
+            if (ac->cfg->current_sense.remove_common_mode)
+            {
+                ia -= cm;
+                ib -= cm;
+                ic -= cm;
+            }
         }
     }
     ac->phase.a = ia;
@@ -141,7 +157,16 @@ void AdcCurrent_Process(adc_current_t *ac, const ag_hal_adc_frame_t *frame, cons
     }
 
     float check[3] = { ac->phase.a, ac->phase.b, ac->phase.c };
-    ac->overcurrent = CurrentSense_Overcurrent(&ac->cs, check, 3u) || frame->hw_overcurrent;
+    uint8_t need = (ac->cfg->current_sense.overcurrent_samples == 0u) ? 1u : ac->cfg->current_sense.overcurrent_samples;
+    if (CurrentSense_Overcurrent(&ac->cs, check, 3u))
+    {
+        if (ac->over_count < 255u) { ac->over_count++; }
+    }
+    else
+    {
+        ac->over_count = 0u;
+    }
+    ac->overcurrent = (ac->over_count >= need) || frame->hw_overcurrent;
 
     if (ac->vbus_measured)
     {

@@ -34,6 +34,9 @@ typedef struct
                                           Needed when the amplifiers live inside the driver and are only alive
                                           while it is enabled (DRV8316: asleep = amplifiers off). */
     uint16_t offset_cal_settle_samples; /**< Samples discarded after enabling the stage, before averaging. */
+    bool     remove_common_mode;     /**< Three sensed phases: subtract their mean (real phase currents sum to
+                                          zero, so the mean is measurement error: reference shift, glitch). */
+    uint8_t  overcurrent_samples;    /**< Consecutive over-limit samples before the software trip (0/1 = one). */
 } ag_current_sense_cfg_t;
 
 /** Electrical / magnetic motor parameters. */

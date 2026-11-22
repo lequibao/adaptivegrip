@@ -60,6 +60,13 @@ up internally) unconnected.
 0.15 V/A scaling, bus voltage from `VCC/11`, zero-current calibration with the driver awake, and the 2804 motor
 profile. Flash with `python tools/flash.py build/ra6t3_sfmini`.
 
+**Measured on the bench, 2026-11-22.** EN low = driver asleep (CS pins near 0 V), awake again within 5 ms. CS
+zero 1.658 V on all three. CS sign: output rises for current flowing out of the driver into the motor
+(`AG_CSA_POLARITY` = +1, now the default). `VCC/11` reads 12.1 V awake. **The wiring as built has phases 2 and 3
+crossed between PWM and sense** (the D6 output appears on A2, the Pmod2-7 output on A1): the bench build adds
+`-DAG_SENSE_SWAP_VW=ON`. Compare IN2/IN3 and CS2/CS3 with the table above; once the wiring matches it, drop that
+option. `ident`: 3.9-4.0 ohm, 1.05-1.08 mH.
+
 **What is different with this driver.**
 
 - The amplifiers measure the low-side FETs, so a sample is only valid while that FET conducts: the existing
@@ -68,10 +75,10 @@ profile. Flash with `python tools/flash.py build/ra6t3_sfmini`.
 - The zero is taken at `enable` with the driver awake and all three phases at 50 % duty, after 20 ms of settling.
   With the driver disabled the CS pins carry no meaningful signal: `ia/ib/ic` in the telemetry are garbage in
   DISABLED and that is expected.
-- Sign of the CS outputs is not documented in what could be read (the datasheet only gives VREF/2 +/- gain x I).
-  The build assumes "reads -I" like a bare low-side shunt (`-DAG_CSA_POLARITY`). If it is the other way round,
-  the current loop is positive feedback: `enable` trips the 1 A software limit within milliseconds, and `ident`
-  stops with "sense polarity reversed" and switches the stage off. Then rebuild with `-DAG_CSA_POLARITY=1.0f`.
+- Sign of the CS outputs: measured +1 (see above). With the wrong sign the current loop is positive feedback:
+  `enable` trips the software limit within milliseconds, and `ident` stops with "sense polarity reversed".
+- About once in tens of thousands of samples all three CS inputs read ~0.2 V low for one sample. The firmware
+  removes the common-mode part of the three readings and needs two consecutive over-limit samples to trip.
 - Resolution is 5.4 mA per ADC count (0.15 V/A on a 3.3 V, 12-bit converter). At the 0.3 A this motor runs at,
   that is about 55 counts of signal: usable for current control, coarse for the load-angle estimate. Averaging
   or a different gain strap may be needed later.

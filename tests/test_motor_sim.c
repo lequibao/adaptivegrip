@@ -265,6 +265,45 @@ static void DriverSenseTests(void)
     CHECK(!s_cfg.motor.rl_measured);
     CHECK(!Motor_IsEnabled(&s_motor));            /* stage off: no current loop on a measurement known to be wrong */
     CHECK(!AG_HAL_PwmIsEnabled());
+
+    /* A sample in which all three inputs jump together (seen on the DRV8316: a large negative step on every phase for
+     * one sample) is not current. With common-mode removal the phase currents come out right and nothing
+     * trips; a real over-current still trips, on the second consecutive sample. */
+    Setup(AG_MOTOR_TYPE_BLDC, 0.105f);
+    adc_current_t *ac = &s_motor.adc;
+    float k   = ac->cs.amps_per_count;
+    float off = s_cfg.current_sense.amplifier_offset_v / ac->cs.volts_per_count;
+    ag_hal_adc_frame_t f;
+    memset(&f, 0, sizeof(f));
+    f.channel_count = 3u;
+    const float truth[3] = { 0.24f, -0.12f, -0.12f };
+    for (uint8_t ch = 0; ch < 3u; ch++)
+    {
+        /* plant polarity is -1 (low-side shunts): raw = offset - (I + common) / k */
+        f.raw[ch] = (uint16_t) (off - (truth[ch] - 2.0f) / k + 0.5f);
+    }
+    AdcCurrent_Process(ac, &f, &s_motor.ps);
+    CHECK(ac->overcurrent);                       /* default configuration: taken at face value, trips */
+
+    s_cfg.current_sense.remove_common_mode  = true;
+    s_cfg.current_sense.overcurrent_samples = 2u;
+    ac->over_count = 0u;
+    AdcCurrent_Process(ac, &f, &s_motor.ps);
+    CHECK(!ac->overcurrent);
+    CHECK_NEAR(ac->phase.a, truth[0], 0.01);
+    CHECK_NEAR(ac->phase.b, truth[1], 0.01);
+    CHECK_NEAR(ac->phase.c, truth[2], 0.01);
+    CHECK_NEAR(ac->common_mode_a, -2.0f, 0.01);
+
+    const float fault[3] = { 2.4f, -1.2f, -1.2f };   /* sums to zero: a real over-current */
+    for (uint8_t ch = 0; ch < 3u; ch++)
+    {
+        f.raw[ch] = (uint16_t) (off - fault[ch] / k + 0.5f);
+    }
+    AdcCurrent_Process(ac, &f, &s_motor.ps);
+    CHECK(!ac->overcurrent);                      /* first sample: not yet */
+    AdcCurrent_Process(ac, &f, &s_motor.ps);
+    CHECK(ac->overcurrent);                       /* second consecutive sample: trip */
 }
 
 void Test_MotorSim(void)
