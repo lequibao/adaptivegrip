@@ -84,6 +84,7 @@ typedef struct
     float              user_speed_rad_s;    /**< 0 = default approach speed (motor rad/s). */
     float              grip_target_a;
     float              probe_current_a;
+    bool               probe_done;          /**< The compliance probe has run for this grip (it runs once). */
     bool               reload_requested;    /**< HOLD: re-load the object at the new current (soft objects). */
     float              loaded_current_a;    /**< Current at which the field was last loaded to load_angle_target. */
     float              delta_now;           /**< Tracked standstill load angle (electrical rad). */

@@ -247,6 +247,7 @@ static void Gripper_StartApproach(gripper_t *g)
     g->status.no_object = false;
     g->status.object_class = AG_OBJECT_UNKNOWN;
     g->status.compliance.valid = false;
+    g->probe_done = false;
     g->status.load_steps = 0u;
     AG_LPF_Reset(&g->friction_filter, 0.0f);
     g->friction_est_nm = 0.0f;
@@ -647,9 +648,14 @@ static void Gripper_RunGrip(gripper_t *g)
             float ramp_time = AG_Abs(g->grip_target_a - g->ms.current_target_a) / AG_Max(gc->grip_ramp_a_per_s, 1e-3f);
             if (g->t_phase >= ramp_time + 0.05f)
             {
-                if (gc->compliance_probe_enabled && (g->grip_target_a + 0.5f * gc->compliance_probe_delta_a <= gc->grip_current_max_a) &&
+                /* One probe per grip. A re-load after the hold current was chosen comes through here again, and
+                 * probing again would step the current, which asks for another re-load: HOLD and GRIP would
+                 * alternate for ever (seen on the bench and, once tested for, in the simulation). */
+                if (gc->compliance_probe_enabled && !g->probe_done &&
+                    (g->grip_target_a + 0.5f * gc->compliance_probe_delta_a <= gc->grip_current_max_a) &&
                     (g->cfg->motor.flux_linkage_wb > 0.0f))
                 {
+                    g->probe_done = true;
                     g->probe_current_a = Compliance_Start(&g->comp, g->grip_target_a, g->delta_now, g->friction_est_nm);
                     Gripper_SetPhase(g, GRIP_PHASE_PROBE);
                     g->status.message = "compliance probe";

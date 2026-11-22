@@ -265,6 +265,48 @@ at this current lies somewhere between "light pinch" and 6.6 mNm; not quantified
 Limits of this measurement: one braking event, eight samples at 20 Hz, zero good to about +/-0.04 rad, and the
 first electrical turn after `enc zero` shows meaningless values until the counting direction is found.
 
+*First full grip cycle on hardware [bench].* No mechanism exists, so a virtual reduction was used: `set ratio
+150` makes the 1.2 rad finger travel 180 rad at the motor, about 9 s at the 20 rad/s approach speed, and the
+user's hand on the rotor played the object. `ident` first (lifts the 0.3 A cap).
+
+Run 1, nothing in the way: APPROACH for 9.3 s, no false contact, then HOLD with "closed: no object detected";
+`release` brought it back in 9.6 s. No faults.
+
+Run 2, rotor grabbed 2.3 s into the approach:
+
+    t (s)   state      what the encoder saw
+    0.00    APPROACH   rotor follows, true load angle within +/-0.2 rad
+    2.35    CONTACT    rotor stopped within one telemetry sample; true load angle +1.03 rad
+    2.45    GRIP       loading, then current step 0.30 -> 0.45 A (compliance probe)
+    2.95    HOLD       object = soft, compliance = 6.4 rad/A
+    3.10    GRIP       "re-load", lasting until the release 12.8 s later
+
+Contact detection and the stop work on hardware: the field froze with the rotor one radian (electrical) behind
+it, which is the loading target, and nothing slipped up to that point.
+
+Everything after the stop does not work on this motor, and only the encoder shows it:
+- **The standstill tracker is fooled.** During the 12.8 s of GRIP the firmware advanced the field by 8.8 rad
+  at the motor (61.6 rad electrical, more than nine electrical turns) in loading steps, each time concluding from
+  the flux odometer that the rotor had followed. The encoder moved 0.03 rad net and stayed within 0.08 rad: the
+  hand held the rotor and the field slipped pole after pole past it. Likely reason, not yet proven: the odometer
+  integrates the back-EMF from the voltage model, and this motor's flux linkage is only 3.5 mV*s, so a
+  voltage-model error of a few tens of millivolts (dead time, resistance; about 60 mV was inferred earlier)
+  integrates to a full flux linkage within the 50-100 ms windows. The simulation's voltage model is exact, which
+  is why it never showed this.
+- **The compliance figure is wrong by more than an order of magnitude.** During the probe the encoder moved
+  0.031 rad for the 0.15 A step, about 0.2 rad/A; the firmware reported 6.4 rad/A. Both happen to fall on the
+  "soft" side of the threshold, so the label means nothing here.
+- **HOLD never settled.** After the probe the hold current for the class differs from the probe current, which
+  requests a re-load; the re-load ran the probe again, which stepped the current again, and so on for ever.
+  The simulation does the same once it is asked whether HOLD lasts (new check in `test_gripper_sim.c`); the old
+  tests only looked for HOLD being reached. Fixed: one probe per grip (`probe_done`). 284 checks pass. Not
+  re-run on the bench.
+
+What this means: approach, contact detection and stopping are real on this hardware; quasi-static loading and
+the compliance estimate need either a much better voltage model at standstill or a different principle
+(for instance a small injected oscillation and its measured current response), and until then the grip after
+contact should simply hold the frozen field at a chosen current.
+
 *Consequence for the application.* With 3.9 ohm and 3.5 mWb the back-EMF only clears the resistive uncertainty
 above about 100 rad/s electrical (14 rad/s at the motor). The load-angle estimate was not valid during the homing
 move (`angle_valid=0`). Motor-as-sensor contact detection with this motor needs either a reduction (motor fast,
@@ -295,6 +337,10 @@ Earlier notes from the same day, before the parts were named:
 - [ ] Braked-shaft comparison done once at 19 rad/s (agreement within 0.15 rad). Repeat with a calibrated load
       (known torque), at lower speeds, and log faster than 20 Hz (the trace buffer or a burst telemetry mode).
 - [ ] The load-angle estimate is not valid below about 14 rad/s at the motor: gearing or better compensation.
+- [ ] **Standstill tracking does not work on the 2804 + DRV8316** (flux odometer fooled, field slips poles
+      during loading, compliance figure meaningless). Decide: better standstill voltage model, another
+      principle, or a plain hold after contact. Until then do not trust `object=` / `compliance=`.
+- [ ] **[bench]** Re-run the grip cycle to confirm HOLD settles after the one-probe fix.
 - [ ] The software-I2C AS5600 driver has never met a real device; the Z index is unused.
 - [ ] Current resolution with 0.15 V/A is 5.4 mA/count: decide on oversampling once real noise is seen.
 - [ ] L298N stepper path: per-leg shunts on the two sense pins of each chip (4 signals, only 3 PGA inputs) or one

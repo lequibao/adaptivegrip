@@ -101,6 +101,17 @@ static void CycleTest(float object_k, ag_object_class_t expected_class, bool che
     CHECK_MSG(st == GRIPPER_HOLD, "state=%s msg=%s", Gripper_StateName(st), g_app.gripper.status.message);
     HostHal_RunMs(300);
     App_Step();
+    /* The grip must come to rest: HOLD with no re-load pending for a full second. On the bench (2026-11-22) the
+     * compliance probe ran again after every re-load, its current step asked for another re-load, and HOLD and
+     * GRIP alternated for ever. */
+    uint32_t rest_ms = 0u;
+    for (uint32_t t = 0; t < 8000u && rest_ms < 1000u; t += 5u)
+    {
+        HostHal_RunMs(5); App_Step(); Drain();
+        rest_ms = ((g_app.gripper.state == GRIPPER_HOLD) && !g_app.gripper.reload_requested) ? rest_ms + 5u : 0u;
+    }
+    CHECK_MSG(rest_ms >= 1000u, "never settled in HOLD: state=%s msg=%s", Gripper_StateName(g_app.gripper.state),
+              g_app.gripper.status.message);
     const gripper_status_t *gs = Gripper_Status(&g_app.gripper);
     CHECK(gs->hold_current_a > 0.0f);
     CHECK(s_sim.object_force_proxy > 0.0f);
