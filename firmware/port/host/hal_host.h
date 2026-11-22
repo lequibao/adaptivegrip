@@ -14,6 +14,8 @@ extern "C" {
 
 /** Attach the plant model before AG_HAL_Init() (the application calls Init). */
 void HostHal_AttachSim(sim_motor_t *sim);
+/** Reference encoder on the simulated shaft: fitted or not, and its counting direction (+1 / -1). */
+void HostHal_SetRefAngle(bool fitted, float direction);
 /** Run N PWM periods: plant step -> ADC frame -> current ISR (per divider) -> tick ISR (per tick period). */
 void HostHal_RunPeriods(uint32_t periods);
 /** Run for a number of simulated milliseconds. */

@@ -16,7 +16,7 @@ algorithm choices is in [reports/Sensorless gripper motor control RA6T3.md](repo
 | `firmware/src/` | Portable core (C11, no vendor headers): d/q current control, synchronous (I/f) field drive, back-EMF load-angle estimator, flux observer + PLL, flux odometer for standstill load-angle tracking, contact reflex, gripper state machine, compliance probe, command/telemetry, faults. |
 | `firmware/port/ra6t3/` | FPB-RA6T3 port on FSP 5.4.0 (the version Renesas' own FPB-RA6T3 example uses; its static linker script is reused): GPT PWM (three-phase or dual H-bridge), ADC with PGA and sample-and-hold triggered at the carrier trough, POEG kill path, SCI UART, AGT tick. Generated configuration headers, vector table, pin table, linker scripts, CMake. |
 | `firmware/port/host/` | Host HAL with a motor + object plant model so the whole control chain runs and is regression tested on a PC. |
-| `tests/` | 252 checks: math, current scaling, configuration, contact detection, compliance, motor-level simulation (stepper and BLDC), full gripper cycles on rigid and soft objects, fault path. |
+| `tests/` | 282 checks: math, current scaling, configuration, contact detection, compliance, motor-level simulation (stepper and BLDC), full gripper cycles on rigid and soft objects, fault path. |
 | `tools/` | `fspgen.py` (FSP config headers from the pack XML without the GUI), `fetch_fsp.py` (download/assemble FSP sources), simulation and experiment runners. |
 | `docs/` | [hardware.md](docs/hardware.md) wiring and pin tables, [bringup.md](docs/bringup.md) step-by-step procedure, [engineering-log.md](docs/engineering-log.md). |
 
@@ -81,14 +81,14 @@ SCI0 (Arduino D0/D1, 115200 8N1) through a 3.3 V USB-UART adapter.
 
 `enable disable home open close hold release status faults clear_fault ident set_current <A> set_torque <Nm>
 set_speed <rad/s> set_force <N> telemetry on|off|header set <param> <value> get <param> params verify_motor
-verify_geometry help`. `set_force` is accepted only once the force estimate is meaningful.
+verify_geometry enc [zero] help`. `set_force` is accepted only once the force estimate is meaningful.
 
 ## Status
 
 Everything compiles for the host and runs through the simulated gripper cycle. On the FPB-RA6T3 the firmware boots
 and the clock tree, 1 kHz tick, the 20 kHz PWM-triggered ADC/current-loop interrupt and the command console are
 confirmed (2026-11-22). With a SimpleFOCMini v2 and a 2804 gimbal motor the current loop, motor identification
-and a first synchronous move work;
+and synchronous moves work, checked against the motor's quadrature encoder;
 the shunt/PGA path, the stepper path and everything about gripping (load-angle estimate, contact thresholds,
 compliance) are still **unverified on hardware** — see
 [docs/bringup.md](docs/bringup.md) for the exact procedure and the engineering log for open items.

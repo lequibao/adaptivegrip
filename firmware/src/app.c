@@ -66,6 +66,9 @@ void App_Init(void)
     {
         Fault_Raise(AG_FAULT_CONFIG);
     }
+    RefAngle_Init(&g_app.ref, &g_app.cfg);
+    Telemetry_SetRef(&g_app.telemetry, &g_app.ref);
+    Command_SetRef(&g_app.command, &g_app.ref);
     Telemetry_RequestHeader(&g_app.telemetry);
 }
 
@@ -74,6 +77,18 @@ void App_Step(void)
     Command_Poll(&g_app.command);
 
     uint32_t now_ms = AG_HAL_TimeUs() / 1000u;
+
+    /* Reference encoder, 100 Hz: one short bus transaction, results only go to telemetry and `enc`. */
+    if ((uint32_t) (now_ms - g_app.ref_last_ms) >= 10u)
+    {
+        g_app.ref_last_ms = now_ms;
+        /* The field angle must be as fresh as the encoder reading: the gripper's copy of the motor state is up to
+         * one gripper period (4 ms) old, which at 130 rad/s electrical is half a radian of apparent load angle.
+         * Motor_Snapshot() returns what the current loop published in its last period (50 us). */
+        motor_state_t fresh;
+        Motor_Snapshot(&g_app.motor, &fresh);
+        RefAngle_Poll(&g_app.ref, fresh.angle_cmd_rad, AG_HAL_TimeUs());
+    }
     if ((uint32_t) (now_ms - g_app.telemetry_last_ms) >= g_app.telemetry_period_ms)
     {
         g_app.telemetry_last_ms = now_ms;

@@ -92,8 +92,40 @@ delta wound, 12 V, rated 0.4 A, maximum 1 A, about 0.03 Nm. Kt per amp of iq = 1
 These are in the firmware as the `2804` profile; `ident` measures R and L on the actual motor, and the current
 stays capped at 0.3 A until `verify_motor`. The listing may not match the motor in hand exactly.
 
-**AS5600 encoder.** 3.3 V, I2C (also PWM/analog), 12 bit. The gripper stays sensorless by design; the encoder is
-the ideal ground truth for checking the load-angle and position estimates and is not wired or read yet.
+**Shaft encoder (reference only).** The kit was sold as "with AS5600", but the encoder board on this motor is
+labelled `VCC GND SDA SCL Z` and does not answer on I2C at any address. It drives push-pull **A/B quadrature** on
+the pins labelled SDA and SCL (seen stepping 00, 01, 11, 10 while the motor turned), 4096 edges per revolution
+(1024 lines), and presumably an index pulse on Z. The gripper stays sensorless by design: the encoder is ground
+truth for checking the estimates and is never used by the control loops.
+
+The board's silkscreen (photo from the user, 2026-11-22) settles what it is. The 5-pin connector reads
+`GND, A/SDA, B/SCL, Z, VCC`; a second 4-pin connector reads `GND, PUSH, OUT, VCC`; there are test pads
+`VCC, MODE, B, A, GND`; and two legends give the other pin meanings: `IIC: VCC NC SCL SDA GND` and
+`SSI: VCC CSN CLK DO GND`. A note in Chinese says: jumper **open = ABZ mode, shorted = SSI/IIC mode** (an arrow
+next to R2 appears to mark the jumper). Those pin names (MODE, PUSH, OUT, CSN/CLK/DO, A/B/Z) are the MT6701's;
+the chip itself sits on the other side and was not read. The jumper is open, so the board is in ABZ mode, which
+is exactly what was measured. R3/R4 (4.7 k) are most likely the pull-ups that kept both lines high during the
+I2C attempts. Shorting the jumper would give an absolute 14-bit angle over I2C or SSI instead; the firmware has
+no MT6701 bus driver (the I2C driver here is for the AS5600: other address, other registers), and the
+incremental signals are all the validation needs, so the board is left as it is.
+
+    Encoder board        FPB-RA6T3
+    ----------------------------------------------------
+    VCC                  3V3 (Arduino power header)   never 5 V, never the driver's 3.3V pin
+    GND                  GND
+    SDA  (= A)           P101  Arduino SDA  (J1-9)    GTIOC5A
+    SCL  (= B)           P100  Arduino SCL  (J1-10)   GTIOC5B
+    Z                    not connected
+
+Firmware: `-DAG_ENCODER_QUAD_CPR=4096` (set by the SimpleFOCMini preset) decodes A/B with GPT5 in phase-counting
+mode, all four edges in hardware, polled at 100 Hz. Being incremental it gives no absolute angle and cannot report
+its own presence; `enc` always says `present=1` in this build. Resolution 0.0015 rad mechanical = 0.011 rad
+electrical with 7 pole pairs. On this bench the count runs opposite to positive field rotation (`dir=-1`), which
+the firmware finds by itself.
+
+A real I2C AS5600 is supported too (`-DAG_ENCODER_AS5600=ON`, software I2C on the same two pins), but that driver
+has never met a real device. Do not use it with this encoder board: it pulls the lines low against the encoder's
+push-pull outputs (that happened briefly during the diagnosis, without visible harm).
 
 ## Other parts on the bench (2026-11-22)
 

@@ -13,6 +13,7 @@ int main(void)
     Test_Compliance();
     Test_MotorSim();
     Test_GripperSim();
+    Test_RefAngle();
 
     printf("\n%d checks, %d failures\n", g_test_checks, g_test_failures);
     return (g_test_failures == 0) ? 0 : 1;

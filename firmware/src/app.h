@@ -34,6 +34,8 @@ typedef struct
     gripper_t    gripper;
     telemetry_t  telemetry;
     command_t    command;
+    ref_angle_t  ref;              /**< Optional shaft encoder: validation only. */
+    uint32_t     ref_last_ms;
     volatile uint32_t tick_count;
     volatile bool     gripper_due;
     uint32_t     gripper_div;

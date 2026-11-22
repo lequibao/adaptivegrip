@@ -112,6 +112,23 @@ void     AG_HAL_DebugDac(uint8_t channel, float value_0_to_1);
 uint32_t AG_HAL_EnterCritical(void);
 void     AG_HAL_ExitCritical(uint32_t key);
 
+/** Status bits of the optional reference angle sensor. */
+#define AG_HAL_REF_PRESENT       (1u << 0)   /**< Sensor answered on its bus. */
+#define AG_HAL_REF_MAGNET_OK     (1u << 1)   /**< Magnet detected, field strength in range. */
+#define AG_HAL_REF_MAGNET_WEAK   (1u << 2)
+#define AG_HAL_REF_MAGNET_STRONG (1u << 3)
+
+/**
+ * Optional shaft encoder used as ground truth for validation only (see system/ref_angle.h); never for control.
+ * Reads the mechanical shaft angle in rad, 0..2pi. Returns false when no sensor is fitted or the read failed.
+ * May block for the bus transaction (well under a millisecond): main-loop context only.
+ */
+bool     AG_HAL_RefAngleRead(float *angle_rad);
+uint32_t AG_HAL_RefAngleStatus(void);
+/** Bring-up aid: a one-line description of what the port finds on the sensor's bus (0 = nothing to say).
+ *  May block for tens of milliseconds; call it with the stage disabled. */
+size_t   AG_HAL_RefAngleDiag(char *buf, size_t cap);
+
 /** Kick the watchdog (no-op on ports without one). */
 void     AG_HAL_WatchdogKick(void);
 

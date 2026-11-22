@@ -25,6 +25,8 @@
 #include "hal/ag_hal.h"
 #include "app.h"
 #include "rtt_console.h"
+#include "as5600.h"
+#include "encoder_quad.h"
 
 #define UART_RING 2048u
 
@@ -36,8 +38,7 @@ static volatile uint32_t s_period_count;
 static uint8_t  s_duty_count;
 static uint16_t s_duty_counts[AG_HAL_MAX_PWM_OUTPUTS];
 static uint32_t s_cycles_per_us;
-static uint32_t s_time_cycles;   /* CYCCNT value already converted into s_time_us */
-static uint32_t s_time_us;
+static volatile uint32_t s_time_us;   /* advanced by one carrier period in every ADC scan-end interrupt */
 
 #define AG_STACK_FILL 0xA5A5A5A5u
 
@@ -83,7 +84,6 @@ static void Dwt_Init(void)
     DWT->CTRL  |= DWT_CTRL_CYCCNTENA_Msk;
     s_cycles_per_us = SystemCoreClock / 1000000u;
     if (s_cycles_per_us == 0u) { s_cycles_per_us = 200u; }
-    s_time_cycles = 0u;
     s_time_us     = 0u;
 }
 
@@ -187,6 +187,7 @@ void adc0_callback(adc_callback_args_t *p_args)
         return;
     }
     s_period_count++;
+    s_time_us += (1000000u / AG_PWM_FREQUENCY_HZ);
     if ((s_period_count % s_init.current_loop_divider) != 0u)
     {
         return;
@@ -353,6 +354,12 @@ bool AG_HAL_Init(const ag_hal_init_t *init)
     (void) R_ICU_ExternalIrqOpen(&g_sw1_irq_ctrl, &g_sw1_irq_cfg);
     (void) R_ICU_ExternalIrqEnable(&g_sw1_irq_ctrl);
 
+#if defined(AG_ENCODER_QUAD_CPR)
+    EncoderQuad_Init();
+#elif defined(AG_ENCODER_AS5600)
+    As5600_Init();
+#endif
+
     (void) R_AGT_Open(&g_agt_tick_ctrl, &g_agt_tick_cfg);
     (void) R_AGT_Start(&g_agt_tick_ctrl);
     return true;
@@ -425,21 +432,16 @@ void AG_HAL_ClearHwTrip(void)
 
 /**
  * Microseconds since start-up, wrapping at 2^32 (71.6 minutes) so that unsigned differences stay correct.
- * DWT->CYCCNT alone wraps every 21.47 s at 200 MHz and CYCCNT / 200 is not a modulo-2^32 quantity, so whole
- * microseconds are accumulated from cycle-count deltas instead. Called from the 20 kHz ADC interrupt and from
- * the main loop, hence the short critical section; it must run at least once per 21 s, which the ADC interrupt
- * guarantees.
+ *
+ * Counted in carrier periods by the ADC scan-end interrupt (50 us steps at 20 kHz), i.e. by the same timer that
+ * runs the current loop. It used to come from the debug unit's cycle counter (DWT->CYCCNT), which has two
+ * faults: it wraps every 21.5 s at 200 MHz, and the debug probe switches it off when a debug session closes.
+ * Found on the bench 2026-11-22: with the console detached every main-loop timer (telemetry, heartbeat, encoder
+ * polling) stood still while the interrupt-driven control carried on.
  */
 uint32_t AG_HAL_TimeUs(void)
 {
-    uint32_t key     = AG_HAL_EnterCritical();
-    uint32_t elapsed = DWT->CYCCNT - s_time_cycles;
-    uint32_t us      = elapsed / s_cycles_per_us;
-    s_time_cycles   += us * s_cycles_per_us;
-    s_time_us       += us;
-    uint32_t now     = s_time_us;
-    AG_HAL_ExitCritical(key);
-    return now;
+    return s_time_us;
 }
 
 void AG_HAL_DelayMs(uint32_t ms)
@@ -513,6 +515,64 @@ uint32_t AG_HAL_EnterCritical(void)
 void AG_HAL_ExitCritical(uint32_t key)
 {
     __set_PRIMASK(key);
+}
+
+/* Reference shaft encoder (validation only). Built in with AG_ENCODER_AS5600; otherwise "not fitted". */
+bool AG_HAL_RefAngleRead(float *angle_rad)
+{
+#if defined(AG_ENCODER_QUAD_CPR)
+    /* Incremental encoder: the count modulo one revolution, as an angle in 0..2pi. Only differences matter to
+     * the caller (it unwraps), so the arbitrary zero of the counter is harmless. */
+    int32_t count = EncoderQuad_Count();
+    int32_t cpr   = (int32_t) (AG_ENCODER_QUAD_CPR);
+    int32_t m     = count % cpr;
+    if (m < 0) { m += cpr; }
+    *angle_rad = (float) m * (6.28318530717959f / (float) cpr);
+    return true;
+#elif defined(AG_ENCODER_AS5600)
+    uint16_t raw = 0u;
+    if (!As5600_ReadRaw(&raw))
+    {
+        return false;
+    }
+    *angle_rad = (float) raw * (6.28318530717959f / 4096.0f);
+    return true;
+#else
+    (void) angle_rad;
+    return false;
+#endif
+}
+
+size_t AG_HAL_RefAngleDiag(char *buf, size_t cap)
+{
+#if defined(AG_ENCODER_QUAD_CPR)
+    return EncoderQuad_Diag(buf, cap, (uint32_t) (AG_ENCODER_QUAD_CPR));
+#elif defined(AG_ENCODER_AS5600)
+    return As5600_Diag(buf, cap);
+#else
+    if (cap > 0u) { buf[0] = '\0'; }
+    return 0u;
+#endif
+}
+
+uint32_t AG_HAL_RefAngleStatus(void)
+{
+#if defined(AG_ENCODER_QUAD_CPR)
+    return AG_HAL_REF_PRESENT | AG_HAL_REF_MAGNET_OK;   /* an incremental encoder cannot report either; assumed */
+#elif defined(AG_ENCODER_AS5600)
+    if (!As5600_Present())
+    {
+        return 0u;
+    }
+    uint8_t  st    = As5600_Status();
+    uint32_t flags = AG_HAL_REF_PRESENT;
+    if (st & 0x10u) { flags |= AG_HAL_REF_MAGNET_WEAK; }
+    if (st & 0x08u) { flags |= AG_HAL_REF_MAGNET_STRONG; }
+    if ((st & 0x20u) && !(st & 0x18u)) { flags |= AG_HAL_REF_MAGNET_OK; }
+    return flags;
+#else
+    return 0u;
+#endif
 }
 
 void AG_HAL_WatchdogKick(void)

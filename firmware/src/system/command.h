@@ -14,6 +14,7 @@
 #include "ag_types.h"
 #include "gripper/gripper.h"
 #include "system/telemetry.h"
+#include "system/ref_angle.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -33,6 +34,8 @@ typedef struct
 } command_t;
 
 void Command_Init(command_t *c, ag_config_t *cfg, gripper_t *gripper, telemetry_t *telemetry);
+/** Optional reference encoder for the `enc` command. */
+void Command_SetRef(command_t *c, ref_angle_t *ref);
 /** Pull bytes from the UART and execute complete lines. Call from the main loop. */
 void Command_Poll(command_t *c);
 /** Execute one line directly (tests / scripted sequences). Response is written to the UART. */

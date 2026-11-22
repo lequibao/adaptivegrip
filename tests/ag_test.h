@@ -34,5 +34,6 @@ void Test_Contact(void);
 void Test_Compliance(void);
 void Test_MotorSim(void);
 void Test_GripperSim(void);
+void Test_RefAngle(void);
 
 #endif /* AG_TEST_H */

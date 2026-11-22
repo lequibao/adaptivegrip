@@ -182,7 +182,7 @@ static void Command_Help(void)
 {
     Command_Send("ok commands: enable disable home open close hold release status faults clear_fault ident\n"
                  "   set_current <A> set_torque <Nm> set_speed <rad/s> set_force <N> telemetry on|off|header\n"
-                 "   set <param> <value> get <param> params verify_motor verify_geometry help\n");
+                 "   set <param> <value> get <param> params verify_motor verify_geometry enc [zero|scan] help\n");
 }
 
 static bool Command_Gripper(command_t *c, gripper_cmd_t cmd)
@@ -198,6 +198,64 @@ void Command_Init(command_t *c, ag_config_t *cfg, gripper_t *gripper, telemetry_
     c->cfg       = cfg;
     c->gripper   = gripper;
     c->telemetry = telemetry;
+}
+
+static ref_angle_t *s_ref;
+
+void Command_SetRef(command_t *c, ref_angle_t *ref)
+{
+    (void) c;
+    s_ref = ref;
+}
+
+/* enc: reference encoder report. enc zero: declare the rotor at rest in the field with no load. */
+static bool Command_EncScan(command_t *c)
+{
+    if (Gripper_Status(c->gripper)->state != GRIPPER_DISABLED)
+    {
+        Command_Send("err disable the stage first (the scan blocks for tens of milliseconds)\n");
+        return false;
+    }
+    char buf[RESP_MAX];
+    size_t n = AG_HAL_RefAngleDiag(buf, sizeof(buf));
+    Command_Send("ok enc scan: ");
+    Command_Send((n > 0u) ? buf : "not available on this port");
+    Command_Send("\n");
+    return true;
+}
+
+static bool Command_Enc(bool zero)
+{
+    if (s_ref == NULL)
+    {
+        Command_Send("err no reference encoder support in this build\n");
+        return false;
+    }
+    uint32_t st = AG_HAL_RefAngleStatus();
+    if (zero)
+    {
+        if (!RefAngle_Zero(s_ref))
+        {
+            Command_Send("err encoder not reading\n");
+            return false;
+        }
+    }
+    char buf[RESP_MAX];
+    fmt_t f;
+    Fmt_Init(&f, buf, sizeof(buf));
+    Fmt_Str(&f, "ok enc present=");  Fmt_UInt(&f, (st & AG_HAL_REF_PRESENT) ? 1u : 0u);
+    Fmt_Str(&f, " magnet=");         Fmt_Str(&f, (st & AG_HAL_REF_MAGNET_OK) ? "ok" : ((st & AG_HAL_REF_MAGNET_WEAK) ? "weak" : ((st & AG_HAL_REF_MAGNET_STRONG) ? "strong" : "none")));
+    Fmt_Str(&f, " raw_rad=");        Fmt_Float(&f, s_ref->raw_rad, 4);
+    Fmt_Str(&f, " enc_rad=");        Fmt_Float(&f, s_ref->enc_rad, 4);
+    Fmt_Str(&f, " enc_vel=");        Fmt_Float(&f, s_ref->enc_vel_rad_s, 3);
+    Fmt_Str(&f, " zeroed=");         Fmt_UInt(&f, s_ref->zeroed ? 1u : 0u);
+    Fmt_Str(&f, " dir=");            Fmt_Str(&f, s_ref->dir_known ? ((s_ref->dir > 0.0f) ? "+1" : "-1") : "unknown");
+    Fmt_Str(&f, " delta_true=");     Fmt_Float(&f, s_ref->delta_true_rad, 3);
+    Fmt_Str(&f, " reads_ok=");       Fmt_UInt(&f, s_ref->reads_ok);
+    Fmt_Str(&f, " reads_failed=");   Fmt_UInt(&f, s_ref->reads_failed);
+    Fmt_Char(&f, '\n');
+    Command_Send(buf);
+    return true;
 }
 
 void Command_Execute(command_t *c, const char *input)
@@ -238,6 +296,8 @@ void Command_Execute(command_t *c, const char *input)
     else if (strcmp(cmd, "faults") == 0)       { Command_Faults(c); }
     else if (strcmp(cmd, "params") == 0)       { Command_Params(c); Command_Send("ok\n"); }
     else if (strcmp(cmd, "help") == 0)         { Command_Help(); }
+    else if ((strcmp(cmd, "enc") == 0) && (argc >= 2) && (strcmp(argv[1], "scan") == 0)) { ok = Command_EncScan(c); }
+    else if (strcmp(cmd, "enc") == 0)          { ok = Command_Enc((argc >= 2) && (strcmp(argv[1], "zero") == 0)); }
     else if (strcmp(cmd, "verify_motor") == 0)
     {
         c->cfg->motor.params_verified = true;

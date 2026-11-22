@@ -4,6 +4,7 @@
  */
 #include <string.h>
 #include "hal_host.h"
+#include "math/ag_math.h"
 
 #define UART_RING 8192u
 
@@ -106,6 +107,31 @@ void AG_HAL_DebugDac(uint8_t channel, float value_0_to_1) { (void) channel; (voi
 uint32_t AG_HAL_EnterCritical(void) { return 0u; }
 void AG_HAL_ExitCritical(uint32_t key) { (void) key; }
 void AG_HAL_WatchdogKick(void) {}
+
+static bool  s_ref_fitted = true;
+static float s_ref_dir    = 1.0f;
+void HostHal_SetRefAngle(bool fitted, float direction) { s_ref_fitted = fitted; s_ref_dir = (direction < 0.0f) ? -1.0f : 1.0f; }
+
+bool AG_HAL_RefAngleRead(float *angle_rad)
+{
+    if ((s_sim == NULL) || !s_ref_fitted)
+    {
+        return false;
+    }
+    /* An ideal 12-bit absolute encoder on the simulated shaft, 0..2pi. */
+    float a = AG_WrapPi(s_ref_dir * s_sim->theta_m);
+    if (a < 0.0f) { a += AG_TWO_PI; }
+    float lsb = AG_TWO_PI / 4096.0f;
+    *angle_rad = lsb * (float) (uint32_t) (a / lsb);
+    return true;
+}
+
+size_t AG_HAL_RefAngleDiag(char *buf, size_t cap) { if (cap > 0u) { buf[0] = '\0'; } return 0u; }
+
+uint32_t AG_HAL_RefAngleStatus(void)
+{
+    return ((s_sim != NULL) && s_ref_fitted) ? (AG_HAL_REF_PRESENT | AG_HAL_REF_MAGNET_OK) : 0u;
+}
 
 /* ------------------------------------------------------------------------------------------------ test helpers */
 

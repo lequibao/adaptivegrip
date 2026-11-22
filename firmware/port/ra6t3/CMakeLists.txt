@@ -37,12 +37,22 @@ option(AG_PWM_3X "BLDC driver takes three PWM signals; leave the low-side PWM pi
 # Motor data set compiled into the defaults. "" = generic placeholders; "2804" = 2804 gimbal motor (7 pole pairs).
 set(AG_MOTOR_PROFILE "" CACHE STRING "Motor profile for the defaults: empty or 2804")
 
+# Reference shaft encoder for validating the sensorless estimates (never used for control).
+option(AG_ENCODER_AS5600 "Read an AS5600 over I2C on the Arduino SDA/SCL pins (P101/P100) as ground truth" OFF)
+# Incremental A/B encoder on the same two pins (A = P101, B = P100), decoded by GPT5. Value = edge counts per
+# mechanical revolution (4 x lines); 0 = not fitted. Takes precedence over AG_ENCODER_AS5600.
+set(AG_ENCODER_QUAD_CPR "0" CACHE STRING "Quadrature reference encoder: counts per revolution (0 = none)")
+
 # One switch for the bench set-up of 2026-11: SimpleFOCMini v2 (DRV8316, 3x PWM, 150 mV/A, VCC/11) + 2804 motor.
 option(AG_BOARD_SIMPLEFOC_MINI_V2 "Preset: BLDC on a SimpleFOCMini v2 with the 2804 gimbal motor" OFF)
 if(AG_BOARD_SIMPLEFOC_MINI_V2)
     set(AG_DEFAULT_MOTOR_TYPE 1)
     set(AG_SENSE_EXTERNAL_CSA ON)
     set(AG_PWM_3X ON)
+    # The encoder on the bench motor drives A/B quadrature on its "SDA/SCL" pins (found 2026-11-22).
+    if(AG_ENCODER_QUAD_CPR STREQUAL "0")
+        set(AG_ENCODER_QUAD_CPR "4096")
+    endif()
     set(AG_CSA_V_PER_A "0.15f")
     set(AG_VBUS_DIVIDER_RATIO "11.0f")
     if(AG_MOTOR_PROFILE STREQUAL "")
@@ -95,6 +105,11 @@ if(AG_SENSE_EXTERNAL_CSA)
 endif()
 if(AG_PWM_3X)
     target_compile_definitions(adaptivegrip.elf PRIVATE AG_PWM_3X=1)
+endif()
+if(NOT AG_ENCODER_QUAD_CPR STREQUAL "0")
+    target_compile_definitions(adaptivegrip.elf PRIVATE AG_ENCODER_QUAD_CPR=${AG_ENCODER_QUAD_CPR})
+elseif(AG_ENCODER_AS5600)
+    target_compile_definitions(adaptivegrip.elf PRIVATE AG_ENCODER_AS5600=1)
 endif()
 if(AG_SENSE_SWAP_VW)
     target_compile_definitions(adaptivegrip.elf PRIVATE AG_SENSE_SWAP_VW=1)

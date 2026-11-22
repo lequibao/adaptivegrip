@@ -175,6 +175,73 @@ a multimeter reading of the winding would separate them). `home`: field rotated 
 0.25 A, no fault, stops cleanly without an end stop; the estimated back-EMF rose from 0.05 V at rest to 0.23 V at
 7.8 rad/s (lambda x omega = 0.19 V expected), so the rotor followed. Not confirmed by eye or by the encoder.
 
+*Rotation confirmed [bench].* The quarter turn of the first `home` went unnoticed (0.3 s). Repeated with the
+homing range and speed changed at run time: five turns at 6.28 rad/s and twenty turns at 18.85 rad/s, 0.25 A, no
+faults; the user saw the rotor turn. The back-EMF estimate averaged 0.154 V at 6.28 rad/s and 0.431 V at a mean
+17.65 rad/s, against lambda x omega_e = 0.154 V and 0.432 V for 7 pole pairs and 0.0035 Wb, and 0.046 V at rest.
+So the rotor is synchronous with the field, the pole-pair count and the datasheet flux (hence Kt = 0.0368 Nm/A)
+hold for this motor, and the voltage model's back-EMF magnitude is right on average. It ripples within a turn
+(0.07 to 0.22 V at 6.28 rad/s), which is the dead-time and resistance error the load-angle estimate has to beat.
+
+*Reference encoder support added (same day, not yet wired).* `system/ref_angle.c` turns a shaft-encoder reading
+into unwrapped angle, speed and the true load angle (field minus rotor, electrical) relative to a no-load zero,
+detecting the encoder's counting direction from the first electrical turn. The HAL gained
+`AG_HAL_RefAngleRead()` / `AG_HAL_RefAngleStatus()`; the RA6T3 port implements them with an AS5600 on a software
+I2C bus (P101 SDA / P100 SCL, about 80 kHz, one read per 10 ms); the host port serves the simulated rotor, which
+is how the sign conventions were checked (30 new checks: both counting directions, loaded shaft, no encoder).
+Telemetry has four more columns (`enc_rad, enc_vel, delta_true, enc_ok`) and there is an `enc [zero]` command.
+On the board with nothing wired: `enc` reports `present=0`, both bus pins idle high on the internal pull-ups,
+no effect on the rest. Nothing from the encoder reaches the motor or gripper layers.
+
+*Encoder wired, no answer yet [bench].* After the user wired the AS5600, `enc` still reports `present=0`. Added
+`enc scan` (bus scan with a loopback self-check and rise-time measurement). Findings: both lines idle high, the
+MCU pulls each one low and reads it back (`drive=ok`), rise time under 1 us, both lines return high even with the
+internal pull-ups switched off (so an external pull-up exists, on the FPB or on the sensor board; no baseline was
+taken before wiring), and no address acknowledges with the wires either way round. During one scan the lines
+read low at idle, as if the sensor's supply was absent at that moment. The driver has never talked to a real
+device, so a protocol fault on our side is not excluded, but the pin handling is verified (including the swapped
+half-word order of the 16-bit PDR/PODR accesses on this chip, which the Renesas header already accounts for).
+Next: check 3.3 V at the sensor and which header pins carry SDA/SCL.
+
+*It is not an AS5600 on I2C: quadrature [bench].* The encoder board is labelled `VCC GND SDA SCL Z`. Nothing
+acknowledged at any address 0x01-0x7F, with the wires either way round, nor on any other pair of free header
+pins (`enc scan` now searches them). The clues that it was never a bus: rise time under 1 us, lines high with all
+pull-ups off, idle levels that changed between scans. Proof: with the motor turning slowly the two lines stepped
+through 00, 01, 11, 10. So the board drives push-pull A/B on its "SDA/SCL" pins (an MT6701-class chip in ABZ mode
+would; marking not read). The I2C probing had been pulling those outputs low once a second for a while; no harm
+seen, and it is off in the bench build now.
+
+A photo of the board confirmed it afterwards: connector `GND, A/SDA, B/SCL, Z, VCC`, legends for IIC and SSI
+pinouts, pads `VCC MODE B A GND`, a second connector `GND PUSH OUT VCC`, and the note "jumper open = ABZ mode,
+shorted = SSI/IIC mode". MT6701 pin names; jumper open; 4.7 k resistors on the board. Details in `hardware.md`.
+
+*Quadrature decoder.* `encoder_quad.c`: GPT5 in phase-counting mode on P101 (GTIOC5A) / P100 (GTIOC5B), four
+counts per line, input filter on, no interrupt. Build option `AG_ENCODER_QUAD_CPR` (takes precedence over the
+I2C driver; preset value 4096). Counts per revolution measured by commanding five turns: 31.09 rad of encoder
+angle for 30.98 rad commanded at an assumed 4096, i.e. 4096 edges = 1024 lines. The count runs against positive
+field rotation on this bench (`dir=-1`, detected automatically).
+
+*Bug found and fixed [bench]: the clock stopped when the debugger detached.* The first encoder reading after a
+move was one turn instead of five. `AG_HAL_TimeUs()` was built on DWT->CYCCNT, and the debug probe switches that
+counter off when a debug session closes. Everything timed in the main loop (telemetry, heartbeat, encoder
+polling) then stood still while the interrupt-driven control carried on, so the unwrap lost whole turns. The
+clock is now counted in carrier periods by the ADC scan-end interrupt (50 us steps). Verified with the console
+detached during a five-turn move: 31.23 rad measured for 31.27 commanded, polling at 100 Hz throughout.
+
+*First measurement of the load-angle estimate against truth [bench].* Zero taken at rest with a 0.3 A hold,
+then free rotor at 0.25 A:
+
+    commanded   encoder speed (mean, rms ripple)   true load angle (mean, rms)   estimate (mean, rms)   back-EMF
+    6.28 rad/s  6.29, 0.85 rad/s                   -0.04, 0.26 rad               not valid              0.151 V
+    18.85       19.09, 0.18                        -0.28, 0.07                   -0.16, 0.03            0.468 V
+
+The rotor follows the field at both speeds, with strong speed ripple at 1 rev/s. At 3 rev/s the estimate has the
+right sign and order of magnitude and reads 0.13 rad (45 %) short; in voltage terms that is 0.06 V, about 6 % of
+the resistive drop, so it is the dead-time and resistance error expected earlier, now quantified. After each move
+the rotor came back to within 0.04 rad of the zero. A first version of this comparison was wrong by up to 0.5 rad
+because it used the gripper's copy of the field angle (up to 4 ms old); it now takes the motor layer's snapshot.
+Not done yet: the same comparison with the shaft braked, which is the case that matters for contact.
+
 *Consequence for the application.* With 3.9 ohm and 3.5 mWb the back-EMF only clears the resistive uncertainty
 above about 100 rad/s electrical (14 rad/s at the motor). The load-angle estimate was not valid during the homing
 move (`angle_valid=0`). Motor-as-sensor contact detection with this motor needs either a reduction (motor fast,
@@ -199,11 +266,13 @@ Earlier notes from the same day, before the parts were named:
 - [ ] Origin of the single-sample common-mode glitch on the CS inputs (scope on a CS pin; try the ADC without
       sample-and-hold).
 - [ ] Winding resistance with a multimeter, to split the 3.9 ohm seen by `ident` into motor and driver parts.
-- [ ] Confirm by eye or with the AS5600 that the rotor follows the field (quarter turn on `home`).
 - [ ] Back-EMF is too small for load-angle sensing below ~14 rad/s at the motor: gearing, or dead-time /
       resistance compensation in the voltage model.
 - [ ] A start-up self-test that finds the phase order and sign of the sense channels automatically.
-- [ ] Read the AS5600 (I2C) as ground truth for the position and load-angle estimates.
+- [ ] **[bench]** Compare `delta_true` with `load_angle` while braking the shaft by hand (contact case); free
+      running is done: estimate 45 % short at 19 rad/s, not valid at 6 rad/s.
+- [ ] Use the encoder truth to fit dead-time / resistance compensation for the voltage model.
+- [ ] The software-I2C AS5600 driver has never met a real device; the Z index is unused.
 - [ ] Current resolution with 0.15 V/A is 5.4 mA/count: decide on oversampling once real noise is seen.
 - [ ] L298N stepper path: per-leg shunts on the two sense pins of each chip (4 signals, only 3 PGA inputs) or one
       shunt per bridge read unsigned; saturation-drop compensation in the voltage model; `config.c` stepper

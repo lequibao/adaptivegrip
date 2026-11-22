@@ -79,6 +79,31 @@ current samples before the stage went off.
 
 The supply current limit is the hardware safety net during these steps; keep it at 0.5 A until step 5 has passed.
 
+## 1c. Reference encoder, optional
+
+Wiring and background in [hardware.md](hardware.md). The encoder only feeds the telemetry and the `enc` command.
+The bench motor has an incremental A/B encoder (build option `AG_ENCODER_QUAD_CPR`, on in the preset).
+
+1. `enc scan` (stage disabled) shows the raw count and the A/B levels; turning the rotor by hand must change the
+   count, about 4096 per turn. `enc` shows the same as angle: `enc_rad`, one turn = 6.283.
+2. `enable`, wait a second with nothing touching the shaft, then `enc zero`. From here `delta_true` in the
+   telemetry is the true load angle (field minus rotor, electrical radians) to compare with `load_angle`, and
+   `enc_ok` is 2. For a tighter zero raise the hold first (`set idle_i 0.3`): at the default 0.1 A friction can
+   park the rotor a few tenths of a radian off the field axis.
+3. Any move: `enc_vel` equals `vel_rad_s` in magnitude; the counting direction is found during the first
+   electrical turn (`enc` shows `dir=+1` or `dir=-1`; the first few `delta_true` values of that move are not yet
+   meaningful). `delta_true` stays within a fraction of a radian while the rotor follows, grows when the shaft is
+   braked, and runs past +/-pi if the rotor slips poles.
+
+With an I2C AS5600 instead (`AG_ENCODER_AS5600`): `enc` must report `present=1 magnet=ok`; if it does not,
+`enc scan` reports the idle level of both lines, whether the MCU can pull them low, their rise time, every
+address that acknowledges with the wires as intended and swapped, and finally searches the other free header pins
+for the sensor. Lines that change level when the rotor moves are not an I2C bus but A/B outputs: use the
+quadrature option.
+
+Reference figures from 2026-11-22 (0.25 A, free rotor): at 6.3 rad/s the load-angle estimate is not valid; at
+19 rad/s the true load angle is -0.28 rad and the estimate -0.16 rad.
+
 ## 2. Current sensing (Phase 2) — motor disconnected
 
 1. `enable` → the stage stays off while 512 zero-current samples are averaged, then LED1 blinks fast. `status`
