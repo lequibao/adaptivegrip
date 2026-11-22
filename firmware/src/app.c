@@ -85,9 +85,11 @@ void App_Step(void)
         /* The field angle must be as fresh as the encoder reading: the gripper's copy of the motor state is up to
          * one gripper period (4 ms) old, which at 130 rad/s electrical is half a radian of apparent load angle.
          * Motor_Snapshot() returns what the current loop published in its last period (50 us). */
+        /* And it must be the angle the field really has: the synchronous drive adds a damping offset of up to
+         * +/-0.3 rad to the position reference, and the load-angle estimate is relative to the sum. */
         motor_state_t fresh;
         Motor_Snapshot(&g_app.motor, &fresh);
-        RefAngle_Poll(&g_app.ref, fresh.angle_cmd_rad, AG_HAL_TimeUs());
+        RefAngle_Poll(&g_app.ref, fresh.angle_applied_rad, AG_HAL_TimeUs());
     }
     if ((uint32_t) (now_ms - g_app.telemetry_last_ms) >= g_app.telemetry_period_ms)
     {

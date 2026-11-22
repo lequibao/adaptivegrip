@@ -101,8 +101,9 @@ address that acknowledges with the wires as intended and swapped, and finally se
 for the sensor. Lines that change level when the rotor moves are not an I2C bus but A/B outputs: use the
 quadrature option.
 
-Reference figures from 2026-11-22 (0.25 A, free rotor): at 6.3 rad/s the load-angle estimate is not valid; at
-19 rad/s the true load angle is -0.28 rad and the estimate -0.16 rad.
+Reference figures from 2026-11-22 (0.25 A): at 6.3 rad/s the load-angle estimate is not valid. At 19 rad/s,
+free rotor: true load angle -0.13 rad, estimate -0.19 rad; rotor braked by hand: true -0.69 rad, estimate
+-0.70 rad, and the homing move stops by itself 0.4 s after the braking starts.
 
 ## 2. Current sensing (Phase 2) — motor disconnected
 

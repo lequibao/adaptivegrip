@@ -54,6 +54,7 @@ static void Motor_PublishState(motor_t *m, float theta_used, float omega_used, b
     motor_state_t *s = &m->state;
     s->mode              = m->mode;
     s->angle_cmd_rad     = SyncField_ThetaE(&m->sf);
+    s->angle_applied_rad = AG_WrapPi(theta_used);
     s->mech_angle_cmd_rad= SyncField_MechAngle(&m->sf);
     s->velocity_cmd_rad_s= SyncField_MechVel(&m->sf);
     s->i_phase           = m->adc.phase;

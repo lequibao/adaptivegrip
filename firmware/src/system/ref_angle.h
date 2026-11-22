@@ -52,7 +52,7 @@ void RefAngle_Init(ref_angle_t *r, const ag_config_t *cfg);
 
 /**
  * Take one reading (may block for the duration of the sensor transaction, well under a millisecond) and update.
- * @param field_angle_e  commanded field angle, electrical, wrapped (motor_state_t.angle_cmd_rad)
+ * @param field_angle_e  angle of the applied field, electrical, wrapped (motor_state_t.angle_applied_rad)
  * @param now_us         AG_HAL_TimeUs()
  * Call at 50 Hz or faster so neither angle moves more than half a turn between calls.
  */

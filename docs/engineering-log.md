@@ -242,6 +242,29 @@ the rotor came back to within 0.04 rad of the zero. A first version of this comp
 because it used the gripper's copy of the field angle (up to 4 ms old); it now takes the motor layer's snapshot.
 Not done yet: the same comparison with the shaft braked, which is the case that matters for contact.
 
+*Braked shaft, and a correction to the figures above [bench].* The free-running "truth" would not repeat
+between runs (-0.28, -0.11, +0.28 rad at the same speed and current, with the rotor back on the zero at rest
+every time). Cause: the comparison used `angle_cmd_rad`, the position reference, but the synchronous drive adds a
+damping offset of up to +/-0.3 rad to it before applying the field, and the load-angle estimate is relative to
+the applied angle. The motor state now also publishes `angle_applied_rad` and the reference module uses it. The
+"estimate reads 45 % short" above came from that mismatch and does not stand.
+
+With the applied angle, 18.85 rad/s, 0.25 A, user braking the rotor by hand:
+
+    condition                     rows   true load angle   estimate   largest difference
+    free running (9.5 s)          191    -0.13 rad         -0.19 rad  (ripple of both about +/-0.07, 20 Hz samples)
+    braked (0.35 s before stop)     8    -0.69 rad         -0.70 rad  0.15 rad
+
+Under load the estimate follows the truth within about 0.15 rad from -0.5 to -0.8 rad; free running it reads
+0.06 rad high in magnitude. The firmware took the hand for the end stop: contact confidence rose from under
+0.1 to 0.7 within one telemetry sample of the pinch and the homing move stopped 0.4 s after the braking began,
+at a true load angle of about -0.8 rad, i.e. Kt x I x sin(0.8) = 6.6 mNm. Raising `conf_thr` did not prevent
+that stop, so it came from the fast contact reflex, not from the slow confidence threshold. A lighter pinch in
+an earlier run produced no visible change at all (speed 18.2-19.5 rad/s throughout), so the detectable torque
+at this current lies somewhere between "light pinch" and 6.6 mNm; not quantified.
+Limits of this measurement: one braking event, eight samples at 20 Hz, zero good to about +/-0.04 rad, and the
+first electrical turn after `enc zero` shows meaningless values until the counting direction is found.
+
 *Consequence for the application.* With 3.9 ohm and 3.5 mWb the back-EMF only clears the resistive uncertainty
 above about 100 rad/s electrical (14 rad/s at the motor). The load-angle estimate was not valid during the homing
 move (`angle_valid=0`). Motor-as-sensor contact detection with this motor needs either a reduction (motor fast,
@@ -269,9 +292,9 @@ Earlier notes from the same day, before the parts were named:
 - [ ] Back-EMF is too small for load-angle sensing below ~14 rad/s at the motor: gearing, or dead-time /
       resistance compensation in the voltage model.
 - [ ] A start-up self-test that finds the phase order and sign of the sense channels automatically.
-- [ ] **[bench]** Compare `delta_true` with `load_angle` while braking the shaft by hand (contact case); free
-      running is done: estimate 45 % short at 19 rad/s, not valid at 6 rad/s.
-- [ ] Use the encoder truth to fit dead-time / resistance compensation for the voltage model.
+- [ ] Braked-shaft comparison done once at 19 rad/s (agreement within 0.15 rad). Repeat with a calibrated load
+      (known torque), at lower speeds, and log faster than 20 Hz (the trace buffer or a burst telemetry mode).
+- [ ] The load-angle estimate is not valid below about 14 rad/s at the motor: gearing or better compensation.
 - [ ] The software-I2C AS5600 driver has never met a real device; the Z index is unused.
 - [ ] Current resolution with 0.15 V/A is 5.4 mA/count: decide on oversampling once real noise is seen.
 - [ ] L298N stepper path: per-leg shunts on the two sense pins of each chip (4 signals, only 3 PGA inputs) or one

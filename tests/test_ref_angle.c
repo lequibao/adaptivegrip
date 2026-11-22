@@ -57,7 +57,7 @@ static void Run(uint32_t ms)
         HostHal_RunMs(10);
         motor_state_t st;
         Motor_Snapshot(&s_motor, &st);
-        RefAngle_Poll(&s_ref, st.angle_cmd_rad, AG_HAL_TimeUs());
+        RefAngle_Poll(&s_ref, st.angle_applied_rad, AG_HAL_TimeUs());
     }
 }
 
@@ -79,7 +79,7 @@ static void RunCase(float encoder_direction)
     CHECK(RefAngle_Zero(&s_ref));
     motor_state_t st;
     Motor_Snapshot(&s_motor, &st);
-    float plant_at_zero = Sim_LoadAngle(&s_sim, st.angle_cmd_rad);
+    float plant_at_zero = Sim_LoadAngle(&s_sim, st.angle_applied_rad);
     CHECK_MSG(fabsf(plant_at_zero) < 0.1f, "plant load angle at the zero %g", (double) plant_at_zero);
 
     /* Free run: the encoder direction is found, the true load angle tracks the plant. */
@@ -93,7 +93,7 @@ static void RunCase(float encoder_direction)
     {
         Run(10);
         Motor_Snapshot(&s_motor, &st);
-        float plant = Sim_LoadAngle(&s_sim, st.angle_cmd_rad) - plant_at_zero;
+        float plant = Sim_LoadAngle(&s_sim, st.angle_applied_rad) - plant_at_zero;
         float err   = fabsf(AG_WrapPi(s_ref.delta_true_rad - plant));
         if (err > worst) { worst = err; }
     }
@@ -107,7 +107,7 @@ static void RunCase(float encoder_direction)
     Motor_Hold(&s_motor, 0.5f, 1e6f);
     Run(400);
     Motor_Snapshot(&s_motor, &st);
-    float plant = Sim_LoadAngle(&s_sim, st.angle_cmd_rad) - plant_at_zero;
+    float plant = Sim_LoadAngle(&s_sim, st.angle_applied_rad) - plant_at_zero;
     CHECK_MSG(fabsf(AG_WrapPi(s_ref.delta_true_rad - plant)) < 0.15f, "loaded: ref %g plant %g",
               (double) s_ref.delta_true_rad, (double) plant);
     CHECK(Fault_Get() == 0u);

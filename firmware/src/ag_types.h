@@ -167,7 +167,10 @@ typedef enum
 typedef struct
 {
     motor_mode_t mode;
-    float angle_cmd_rad;         /**< Commanded electrical angle (field angle). */
+    float angle_cmd_rad;         /**< Commanded electrical angle (field angle): the position reference. */
+    float angle_applied_rad;     /**< Electrical angle of the frame actually used this period: the reference plus the
+                                      bounded damping offset (or the observer angle in closed loop). Load angles
+                                      are measured against this one. */
     float angle_est_rad;         /**< Best estimate of electrical rotor angle (equals cmd minus load angle when valid). */
     float mech_angle_cmd_rad;    /**< Commanded mechanical shaft angle (integrated). */
     float mech_angle_est_rad;    /**< Estimated mechanical shaft angle. */
