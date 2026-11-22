@@ -23,6 +23,12 @@ else()
     set(AG_DEFAULT_MOTOR_TYPE 0)
 endif()
 
+# Current sensing source. OFF: 100 mOhm shunts straight into the RA6T3 PGA (pseudo-differential, gain 2.333).
+# ON: the driver supplies amplified signals itself (DRV8316 SOA/SOB/SOC on A0/A1/A2); the PGA is bypassed.
+option(AG_SENSE_EXTERNAL_CSA "Phase currents come from the driver's own amplifier outputs; bypass the internal PGA" OFF)
+set(AG_CSA_V_PER_A "0.15f" CACHE STRING "External amplifier gain at the ADC pin in V/A (DRV8316: 0.15, 0.3, 0.6 or 1.2)")
+set(AG_CSA_POLARITY "-1.0f" CACHE STRING "+1.0f if the amplifier output rises for current flowing into the motor, else -1.0f (verify on the bench)")
+
 set(PORT ${CMAKE_CURRENT_SOURCE_DIR})
 set(CORE ${PORT}/../../src)
 set(RA   ${PORT}/ra)
@@ -59,6 +65,13 @@ target_compile_definitions(adaptivegrip.elf PRIVATE
     AG_TARGET_RA6T3
     AG_DEFAULT_MOTOR_TYPE=${AG_DEFAULT_MOTOR_TYPE}
     AG_VBUS_DIVIDER_RATIO=${AG_VBUS_DIVIDER_RATIO})
+
+if(AG_SENSE_EXTERNAL_CSA)
+    target_compile_definitions(adaptivegrip.elf PRIVATE
+        AG_SENSE_EXTERNAL_CSA=1
+        AG_CFG_CSA_V_PER_A=${AG_CSA_V_PER_A}
+        AG_CFG_SENSE_POLARITY=${AG_CSA_POLARITY})
+endif()
 
 target_compile_options(adaptivegrip.elf PRIVATE
     -Wall -Wno-unused-parameter

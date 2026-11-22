@@ -7,8 +7,9 @@ Every step lists what to check and which firmware command or constant it touches
 ## 0. Bench
 
 - Lab supply with current limit, first 12 V / 0.5 A limit, motor **disconnected**.
-- FPB-RA6T3 on USB (J8), J-Link software ≥ 8.4; 3.3 V USB-UART adapter on D0/D1/GND.
-- Serial terminal 115200 8N1; the firmware prints a CSV telemetry header at boot and answers commands with `ok`/`err`.
+- FPB-RA6T3 on USB (J8), J-Link software ≥ 8.4. The console runs through the debugger (`tools/rtt_console.py`);
+  a 3.3 V USB-UART adapter on D0/D1/GND is optional.
+- The firmware prints a CSV telemetry header at boot and answers commands with `ok`/`err`.
 - Python 3.13 for `tools/plot_telemetry.py` (optional).
 
 ## 1. Firmware build and flash (Phase 1)
@@ -23,11 +24,30 @@ cmake -S firmware/port/ra6t3 -B build/ra6t3 -G Ninja -DCMAKE_BUILD_TYPE=Debug -D
 cmake --build build/ra6t3
 ```
 ```bash
-JLink.exe -device R7FA6T3BB -if SWD -speed 4000 -autoconnect 1 -CommandFile tools/flash.jlink
+JLink.exe -USB 1088415565 -device R7FA6T3BB -if SWD -speed 4000 -autoconnect 1 -CommandFile tools/flash.jlink
 ```
+
+`-USB <serial>` selects the board's on-board J-Link OB (1088415565 on this bench). Always pass it when another
+J-Link is plugged in: without it J-Link Commander takes whichever probe it finds and resets that target.
+
+Console through the debugger (no USB-UART adapter, no COM port):
+
+```bash
+python tools/rtt_console.py
+```
+```bash
+python tools/rtt_console.py -c "telemetry off" -c status -c faults
+```
+
+The first form is interactive; the second sends commands and prints the replies. `--log run.csv` keeps the
+telemetry. The script attaches to the running target without resetting it and always selects the probe by serial.
+The same console is still on SCI0 (D0/D1, 115200 8N1) if an adapter is ever wired.
 
 Check: LED1 blinks slowly (600 ms), `status` answers with `state=DISABLED`, telemetry lines arrive at 20 Hz,
 `t_ms` advances 50 per line (AGT tick and DWT clock are right), `faults=0x0`.
+
+LED2 blinking fast (8 Hz) means a HardFault was trapped: the outputs are off and `g_fault_record` holds the fault
+registers (read it over SWD at the address `arm-none-eabi-nm` gives). Reset to recover.
 
 If the first flash misbehaves, confirm the clock tree: with `telemetry off`, `status` every second must show
 `t_ms` advancing 1000 ± 10 (ICLK 200 MHz, PCLKB 50 MHz).

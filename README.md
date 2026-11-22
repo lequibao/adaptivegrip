@@ -70,8 +70,10 @@ cmake -S firmware/port/ra6t3 -B build/ra6t3 -G Ninja -DCMAKE_BUILD_TYPE=Debug -D
 cmake --build build/ra6t3
 ```
 
-Add `-DAG_MOTOR_BLDC=ON` for the 3-phase build. Flash `build/ra6t3/adaptivegrip.hex` with J-Link (device
-`R7FA6T3BB`, SWD). Telemetry and commands are on SCI0 (Arduino D0/D1, 115200 8N1) through a 3.3 V USB-UART adapter.
+Add `-DAG_MOTOR_BLDC=ON` for the 3-phase build, and `-DAG_SENSE_EXTERNAL_CSA=ON` when the driver supplies amplified
+current signals itself (DRV8316). Flash `build/ra6t3/adaptivegrip.hex` with J-Link (device `R7FA6T3BB`, SWD).
+Telemetry and commands run through the debugger with `python tools/rtt_console.py` (no adapter needed), and also on
+SCI0 (Arduino D0/D1, 115200 8N1) through a 3.3 V USB-UART adapter.
 
 ## Commands
 
@@ -81,6 +83,9 @@ verify_geometry help`. `set_force` is accepted only once the force estimate is m
 
 ## Status
 
-Everything compiles for the host and runs through the simulated gripper cycle; the RA6T3 build and all hardware
-behaviour (PGA mode, pin functions, dead time, offsets, contact thresholds) are **unverified on hardware** — see
+Everything compiles for the host and runs through the simulated gripper cycle. On the FPB-RA6T3 the firmware boots
+and the clock tree, 1 kHz tick, the 20 kHz PWM-triggered ADC/current-loop interrupt and the command console are
+confirmed (2026-11-22);
+everything analog and everything involving a motor (PGA mode, pin functions, dead time, offsets, contact
+thresholds) is still **unverified on hardware** — see
 [docs/bringup.md](docs/bringup.md) for the exact procedure and the engineering log for open items.

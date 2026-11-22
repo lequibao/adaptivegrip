@@ -123,7 +123,9 @@ static const adc_extended_cfg_t g_adc0_cfg_extend =
 {
     .add_average_count   = ADC_ADD_OFF,
     .clearing            = ADC_CLEAR_AFTER_READ_OFF,
-    .trigger             = ADC_START_SOURCE_GPT_A1_A5,   /* GTADTRA of GPT1 -> converter 0 */
+    /* The RA6T3 ADC has no direct GTADTRA input (TRSA 0x11..0x1C are RA6T1 codes and never fire here, verified on
+     * the board 2026-11-22): the GPT1 A/D start request A reaches the converter through the ELC link below. */
+    .trigger             = ADC_START_SOURCE_ELC_AD0,
     .trigger_group_b     = ADC_START_SOURCE_DISABLED,
     .double_trigger_mode = ADC_DOUBLE_TRIGGER_DISABLED,
     .adc_vref_control    = ADC_VREF_CONTROL_VREFH,
@@ -256,7 +258,13 @@ const timer_instance_t g_agt_tick = { .p_ctrl = &g_agt_tick_ctrl, .p_cfg = &g_ag
 /* ------------------------------------------------------------------------------------------------ ELC */
 
 elc_instance_ctrl_t g_elc_ctrl;
-const elc_cfg_t g_elc_cfg = { .link = { [0 ... (ELC_PERIPHERAL_NUM - 1)] = ELC_EVENT_NONE }, .p_extend = NULL };
+/* GPT1 A/D start request A (GTADTRA compare match while counting up, just past the carrier trough) starts ADC0.
+ * Every other link stays at ELC_EVENT_NONE (0). R_ELC_Enable() must follow R_ELC_Open(). */
+const elc_cfg_t g_elc_cfg =
+{
+    .link     = { [ELC_PERIPHERAL_ADC0] = ELC_EVENT_GPT1_AD_TRIG_A },
+    .p_extend = NULL,
+};
 const elc_instance_t g_elc = { .p_ctrl = &g_elc_ctrl, .p_cfg = &g_elc_cfg, .p_api = &g_elc_on_elc };
 
 /* ------------------------------------------------------------------------------------------------ DAC */

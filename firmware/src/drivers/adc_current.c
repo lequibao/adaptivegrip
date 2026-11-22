@@ -15,9 +15,16 @@ void AdcCurrent_Init(adc_current_t *ac, const ag_config_t *cfg, float loop_dt, f
         case AG_SENSE_LOW_SIDE_PER_LEG:
             if (cfg->motor_type == AG_MOTOR_TYPE_BLDC)
             {
+                /* A bare low-side shunt reads -I. A driver-integrated amplifier has its own sign convention:
+                 * AG_CFG_SENSE_POLARITY (+1 / -1) selects it at build time. */
+#ifdef AG_CFG_SENSE_POLARITY
+                const float polarity = (AG_CFG_SENSE_POLARITY);
+#else
+                const float polarity = -1.0f;
+#endif
                 for (uint8_t ch = 0; ch < 3u; ch++)
                 {
-                    CurrentSense_SetPolarity(&ac->cs, ch, -1.0f);
+                    CurrentSense_SetPolarity(&ac->cs, ch, polarity);
                 }
             }
             else if (cfg->current_sense.channel_count >= 4u)

@@ -1,5 +1,6 @@
 // J-Link Commander script: program the AdaptiveGrip image into the FPB-RA6T3 and reset.
-//   JLink.exe -device R7FA6T3BB -if SWD -speed 4000 -autoconnect 1 -CommandFile tools/flash.jlink
+//   JLink.exe -USB <probe serial> -device R7FA6T3BB -if SWD -speed 4000 -autoconnect 1 -CommandFile tools/flash.jlink
+// Pass -USB with the FPB's on-board J-Link OB serial whenever more than one J-Link is connected.
 // Run from the repository root after `cmake --build build/ra6t3`.
 r
 h

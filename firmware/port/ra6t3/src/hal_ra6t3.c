@@ -9,12 +9,14 @@
  *           the four half-bridge inputs with independent duties and no dead time (the driver IC adds it).
  *           Both timers of the stepper are started together through the GTSTR register.
  *  ADC      ADC0 single scan of AN000..AN002 (shunts, sample-and-hold), AN004 (Vbus), AN005 (aux), triggered by
- *           GPT1's A/D start request A just after the carrier trough; the scan-end interrupt runs the current loop.
+ *           GPT1's A/D start request A just after the carrier trough, routed through the ELC (GPT1_AD_TRIG_A ->
+ *           ADC0); the scan-end interrupt runs the current loop.
  *           The three shunt inputs go through the internal PGA in pseudo-differential mode (gain 2.333, offset
  *           AVCC/2) so the 100 mOhm shunts need no external amplifier.
  *  POEG0    GTETRGA (driver nFAULT) and software disable: all GTIOC outputs forced low.
  *  AGT0     1 kHz tick for the motion loop and the gripper state machine.
  *  SCI0     115200 8N1 telemetry/command UART on Arduino D0/D1 (the on-board debugger has no VCOM).
+ *  RTT      the same console through the debug probe (rtt_console.c): output is mirrored, input is merged.
  *  DAC0/1   debug outputs. LED1 heartbeat, LED2 fault, SW1 button.
  *  DWT      cycle counter as the microsecond time base.
  */
@@ -22,6 +24,7 @@
 #include "hal_data.h"
 #include "hal/ag_hal.h"
 #include "app.h"
+#include "rtt_console.h"
 
 #define UART_RING 2048u
 
@@ -33,6 +36,11 @@ static volatile uint32_t s_period_count;
 static uint8_t  s_duty_count;
 static uint16_t s_duty_counts[AG_HAL_MAX_PWM_OUTPUTS];
 static uint32_t s_cycles_per_us;
+static uint32_t s_time_cycles;   /* CYCCNT value already converted into s_time_us */
+static uint32_t s_time_us;
+
+#define AG_STACK_FILL 0xA5A5A5A5u
+extern uint32_t __StackLimit;
 
 static uint8_t  s_tx[UART_RING];
 static volatile size_t s_tx_head, s_tx_tail;
@@ -53,6 +61,22 @@ static void Dwt_Init(void)
     DWT->CTRL  |= DWT_CTRL_CYCCNTENA_Msk;
     s_cycles_per_us = SystemCoreClock / 1000000u;
     if (s_cycles_per_us == 0u) { s_cycles_per_us = 200u; }
+    s_time_cycles = 0u;
+    s_time_us     = 0u;
+}
+
+/**
+ * Paint the unused part of the main stack so its high-water mark can be read over SWD: the first word above
+ * __StackLimit that no longer holds AG_STACK_FILL marks the deepest the stack has ever been.
+ */
+static void Stack_Paint(void)
+{
+    uint32_t *p   = &__StackLimit;
+    uint32_t *end = (uint32_t *) (__get_MSP() - 64u);
+    while (p < end)
+    {
+        *p++ = AG_STACK_FILL;
+    }
 }
 
 /**
@@ -216,8 +240,11 @@ bool AG_HAL_Init(const ag_hal_init_t *init)
     s_rx_head = s_rx_tail = 0u;
     s_tx_busy = false;
 
+    Stack_Paint();
     Dwt_Init();
+    Rtt_Init();
     (void) R_ELC_Open(&g_elc_ctrl, &g_elc_cfg);
+    (void) R_ELC_Enable(&g_elc_ctrl);          /* carries the GPT1 A/D start request to ADC0 */
 
     /* UART first so early faults can be reported. */
     (void) R_SCI_UART_BaudCalculate(115200u, false, 5000u, &g_uart0_baud_setting);
@@ -230,7 +257,13 @@ bool AG_HAL_Init(const ag_hal_init_t *init)
     /* ADC: scan configuration, then the PGA (r_adc disables it at open), then wait for the GPT trigger. */
     (void) R_ADC_Open(&g_adc0_ctrl, &g_adc0_cfg);
     (void) R_ADC_ScanCfg(&g_adc0_ctrl, &g_adc0_channel_cfg);
+#if defined(AG_SENSE_EXTERNAL_CSA)
+    /* Amplified current signals from the driver (DRV8316 SOx): R_ADC_Open left the PGA off, so AN000..AN002 go
+     * to the sample-and-hold circuits directly. */
+    (void) Pga_ConfigureDifferential;
+#else
     Pga_ConfigureDifferential(0x07u, 0x1u);   /* AN000..AN002, gain 2.333 */
+#endif
     (void) R_ADC_ScanStart(&g_adc0_ctrl);      /* arms the hardware trigger */
 
     /* PWM timers run from init so the ADC is clocked by the carrier even while the outputs are off. */
@@ -326,9 +359,23 @@ void AG_HAL_ClearHwTrip(void)
     }
 }
 
+/**
+ * Microseconds since start-up, wrapping at 2^32 (71.6 minutes) so that unsigned differences stay correct.
+ * DWT->CYCCNT alone wraps every 21.47 s at 200 MHz and CYCCNT / 200 is not a modulo-2^32 quantity, so whole
+ * microseconds are accumulated from cycle-count deltas instead. Called from the 20 kHz ADC interrupt and from
+ * the main loop, hence the short critical section; it must run at least once per 21 s, which the ADC interrupt
+ * guarantees.
+ */
 uint32_t AG_HAL_TimeUs(void)
 {
-    return DWT->CYCCNT / s_cycles_per_us;
+    uint32_t key     = AG_HAL_EnterCritical();
+    uint32_t elapsed = DWT->CYCCNT - s_time_cycles;
+    uint32_t us      = elapsed / s_cycles_per_us;
+    s_time_cycles   += us * s_cycles_per_us;
+    s_time_us       += us;
+    uint32_t now     = s_time_us;
+    AG_HAL_ExitCritical(key);
+    return now;
 }
 
 void AG_HAL_DelayMs(uint32_t ms)
@@ -338,6 +385,9 @@ void AG_HAL_DelayMs(uint32_t ms)
 
 size_t AG_HAL_UartWrite(const uint8_t *data, size_t len)
 {
+    /* Mirror to the debug-probe console; dropped silently when no host is reading. */
+    (void) Rtt_Write(data, len);
+
     size_t n = 0u;
     while ((n < len) && (Ring_Free(s_tx_head, s_tx_tail) > 0u))
     {
@@ -355,6 +405,10 @@ size_t AG_HAL_UartRead(uint8_t *data, size_t len)
     {
         data[n++] = s_rx[s_rx_tail];
         s_rx_tail = (s_rx_tail + 1u) % UART_RING;
+    }
+    if (n < len)
+    {
+        n += Rtt_Read(&data[n], len - n);   /* commands typed into the debug-probe console */
     }
     return n;
 }

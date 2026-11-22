@@ -61,7 +61,85 @@ BLDC variant 51.1 KB / 8.9 KB; both link with the static `fsp.ld` + `memory_regi
 `ident`), Kt, pole pairs, gear ratio and finger geometry, PGA gain code. The current cap stays at 0.3 A until the
 motor parameters are verified.
 
+## 2026-11-22 — first power-up of the FPB-RA6T3, Phase 1
+
+**Probe [bench].** The board's on-board debugger is J-Link OB-RA4M2, S/N 1088415565. Other J-Links live on the same
+bench, so every J-Link call now selects it with `-USB 1088415565` (an unpinned call reached a different target
+first). J-Link V8.72 updated the OB firmware on first connect (May 2022 → Jul 2025 build); after the update the
+probe enumerates as USB PID 0x0101 instead of 0x0105 (the CDC interface it showed before, without a driver, is gone).
+
+**Factory image [bench].** Code flash (256 KB) and the option-setting block 0x0100A100–0x0100A2FF were read out
+before the first program and kept in `.tools/backup/` (not in git). The option bytes on the virgin part were
+OFS1_SEC = 0xFFFFFDFF, everything else 0xFF, which is exactly what our image holds: J-Link skips that bank
+("contents already match") and the ID code stays all-FF (unlocked).
+
+**Phase 1 result [bench], read over SWD while running.** `SystemCoreClock` = 200 000 000; the AGT tick advances
+2006 counts in a 2 s J-Link sleep (1 kHz); the UART transmit ring drains (telemetry is being sent); gripper state
+DISABLED; no hardware trip; POEG0 holds the outputs off. Not checked yet: LED1 by eye, the UART on a terminal
+(no adapter wired to D0/D1 yet).
+
+**Bug found and fixed [bench]: the current loop never ran.** The ADC scan-end counter stayed at zero. GPT1 was
+counting and issuing its A/D start request (GTINTAD.ADTRAUEN = 1, GTADTRA = 4) and the ADC was armed
+(ADCSR.TRGE = 1) with ADSTRGR.TRSA = 0x13 ("GTADTRA1 direct"), but that code belongs to the RA6T1 and does nothing
+on the RA6T3, whose ADC only takes timer triggers through the ELC. Writing ELSR8 = 0x0D4 (GPT1_AD_TRIG_A → ADC0),
+ELCR = 0x80 and TRSA = 0x09 over SWD started the scans immediately. Now in the source (`hal_data.c`: ELC link and
+`ADC_START_SOURCE_ELC_AD0`; `hal_ra6t3.c`: `R_ELC_Enable`). After reflashing: 40118 scans per 2006 ticks =
+20.0 kHz. The host simulation could not have caught this: it does not model the trigger path.
+
+**ADC with nothing wired [bench].** AN000–AN002 (PGA) and AN004/AN005 all float near 2716 counts (2.19 V), so
+nothing can be said about the PGA yet; ADPGACR = 0x9EEE and ADPGADCR0 = 0x0999 read back as written.
+
+**Console without a UART adapter.** The two FTDI adapters on the PC belong to another jig and are off limits, and
+the on-board debugger has no VCOM, so the console now also runs over the debug probe: `rtt_console.c` implements
+the RTT control block (one up, one down channel), the HAL mirrors UART output to it and merges its input, and
+`tools/rtt_console.py` drives it through J-Link Commander's telnet port. Telemetry and every command were
+exercised this way **[bench]**.
+
+**Bug found and fixed [bench]: `status` crashed the firmware.** The first `status` over the console locked the
+core in HardFault with MSP == MSPLIM: the 1 KB main stack (FSP default) overflowed. It would have happened over
+the UART as well. Stack raised to 4 KB (`bsp_cfg.h`, override recorded in `fsp_overrides.json`); the HAL paints the
+stack at start-up and the high-water mark after `status`/`params`/`help` in DISABLED is 1140 B (28 %). To be
+re-measured with the motor running (FPU frames from two nested interrupts).
+
+**Fault trap added [bench].** A HardFault used to leave the PWM as it was (FSP default handler loops; a stack
+overflow locks up before any C handler). `fault_trap.c` now resets MSP, forces the outputs off through POEG0, drops
+the enable pin, stores CFSR/HFSR/PC/LR in `g_fault_record` (`.noinit`) and blinks LED2. Tested by jumping to an
+invalid address over SWD: record 0xFA17C0DE, CFSR = 1 (IACCVIOL), HFSR = FORCED, PC = the bad address; normal
+operation after reset. Not yet tested with the outputs enabled.
+
+**Bug found and fixed: microsecond time base.** `AG_HAL_TimeUs()` was `DWT->CYCCNT / 200`, which wraps every
+21.47 s and is not a modulo-2^32 value, so any time difference taken across the wrap was garbage (odometer latch
+timing in `gripper.c`) and `t_ms` jumped back to 0. It now accumulates whole microseconds from cycle deltas and
+wraps at 2^32 µs. Remaining wart: `t_ms` in the telemetry wraps after 71.6 minutes.
+
+**Hardware on hand (as told 2026-11-22).** One DRV8316 board (BLDC), two L298N boards (stepper), loose 100 mΩ
+resistors; motor data to follow. See `hardware.md` for what each needs. In short:
+- DRV8316: three half-bridges with current-sense amplifiers built in, so no shunts and no PGA. New build option
+  `-DAG_SENSE_EXTERNAL_CSA=ON` (with `-DAG_MOTOR_BLDC=ON`) leaves the PGA off and scales for the amplifier gain
+  (default 0.15 V/A, `-DAG_CSA_V_PER_A`); sign via `-DAG_CSA_POLARITY`. Builds; untested on hardware.
+- L298N: bipolar bridges, one sense pin per bridge, large and current-dependent voltage drop. Usable for the
+  stepper but the weakest link for motor-as-sensor work; needs firmware that does not exist yet (below).
+
+Earlier notes from the same day, before the parts were named:
+- `config.c` selects `AG_SENSE_INLINE_BIDIRECTIONAL` for the stepper while `hardware.md` describes low-side
+  per-leg shunts; an in-line phase shunt cannot be wired to the PGA (it rides on the bridge output voltage).
+- An IN1–IN4 bridge IC normally exposes one sense node per bridge (common return). That is
+  `AG_SENSE_BRIDGE_RETURN_UNSIGNED` with quarter-period sampling, and the RA6T3 HAL ignores
+  `ag_hal_init_t.sample_point`: the ADC trigger is fixed just past the trough, where such a shunt carries no
+  current. Target support for that topology is still to be written.
+- A 3-PWM board needs only the three high-side signals (P409, P113, P205); phase-current sensing depends on
+  whether the board has low-side shunts per phase.
+
 ## Open items
+
+- [ ] DRV8316: which board and variant (SPI "R" or hardware-pin "T"), its PWM mode, amplifier gain and reference
+      voltage; then **[bench]** amplifier sign and scale with a known DC current.
+- [ ] L298N stepper path: per-leg shunts on the two sense pins of each chip (4 signals, only 3 PGA inputs) or one
+      shunt per bridge read unsigned; saturation-drop compensation in the voltage model; `config.c` stepper
+      default topology; the HAL's fixed trough sampling.
+- [ ] **[bench]** Stack high-water mark with the motor running; fault trap with outputs enabled.
+- [ ] `t_ms` wraps after 71.6 min (derive it from the 1 kHz tick instead of the microsecond clock).
+- [ ] **[bench]** LED1 heartbeat by eye. UART on D0/D1 is untested and no longer needed for bring-up.
 
 - [ ] **[bench]** PGA differential-mode register sequence (`Pga_ConfigureDifferential`) and the offset after
       calibration; confirm 233 mV/A.

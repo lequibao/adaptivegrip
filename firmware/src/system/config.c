@@ -25,6 +25,14 @@ static void Config_CommonDefaults(ag_config_t *cfg)
      * amplifier is used instead (docs/hardware.md). */
     cfg->current_sense.amplifier_gain_v_per_v = 2.333f;
     cfg->current_sense.amplifier_offset_v     = 1.65f;
+#ifdef AG_CFG_CSA_V_PER_A
+    /* Build-time alternative: the power stage delivers amplified phase-current signals itself (e.g. the DRV8316
+     * SOA/SOB/SOC outputs, biased at half its reference) and there is no shunt of ours in the path. The chain is
+     * written as a 1 ohm "shunt" times the amplifier's volts per amp, so `amp_gain` reads in datasheet units.
+     * The shunt rating stays 0: the dissipation check does not apply. */
+    cfg->current_sense.shunt_resistance_ohm   = 1.0f;
+    cfg->current_sense.amplifier_gain_v_per_v = AG_CFG_CSA_V_PER_A;
+#endif
     cfg->current_sense.adc_reference_v        = 3.3f;
     cfg->current_sense.adc_full_scale         = 4095u;
     cfg->current_sense.max_phase_current_a    = 1.5f;   /* software trip; the unverified-motor cap (0.3 A) rules until R/L are known. */

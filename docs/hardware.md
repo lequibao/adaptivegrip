@@ -22,6 +22,48 @@ Either path can be built from the same firmware (`-DAG_MOTOR_BLDC=ON` selects th
 
 **B. BLDC / PMSM** - 6-switch inverter with the six gate signals exposed and three low-side shunts (ST X-NUCLEO-IHM08M1 class, Renesas MCI-LV-1 via an adapter, DRV8302/DRV8323 boards). Complementary PWM with 500 ns dead time from the GPT. [DESIGN]
 
+## Parts on the bench (2026-11-22)
+
+Figures quoted from memory of the TI and ST datasheets are **[VERIFY]** until checked against the datasheet of the
+exact board.
+
+**DRV8316 (BLDC).** Integrated 3-phase driver: three half-bridges, gate drive, protection and one current-sense
+amplifier per low-side FET. Each amplifier output (SOA/SOB/SOC) sits at half its reference voltage and moves by
+gain x phase current; gains 0.15 / 0.3 / 0.6 / 1.2 V/A [VERIFY]. Consequences:
+
+- No shunts and no PGA. Wire SOA/SOB/SOC to A0/A1/A2 and build with
+  `-DAG_MOTOR_BLDC=ON -DAG_SENSE_EXTERNAL_CSA=ON` (`-DAG_CSA_V_PER_A=<gain>f`, `-DAG_CSA_POLARITY=<+1.0f|-1.0f>`).
+  A4 (PGAVSS000) stays unconnected. The amplifier reference must be 3.3 V so the outputs stay inside the ADC range.
+- The amplifiers measure the low-side FET, so the reading is valid while that FET conducts: the existing trough
+  sampling is the right instant.
+- 6x PWM mode: UH/UL, VH/VL, WH/WL go to INHA/INLA, INHB/INLB, INHC/INLC and the firmware's complementary
+  outputs are used as they are. 3x PWM mode: only the three high-side signals are used and the INLx pins become
+  per-phase enables [VERIFY]; they must then be driven high (not by the firmware's low-side PWM).
+- nFAULT (open drain) to D2, nSLEEP / DRVOFF handling to D4 depending on the board [VERIFY].
+- The "R" variant is configured over SPI (mode, gain, slew), the "T" variant with pins. An SPI board needs either
+  its power-up defaults to suit us or an SPI master added to the port.
+
+**L298N x2 (stepper).** Dual full bridge with bipolar transistors, one SENSE pin per bridge (the emitters of both
+low-side transistors), no internal freewheel diodes (the module carries eight external ones). Consequences:
+
+- The sense pin is the only place for a ground-referenced shunt. On many modules SENSE A / SENSE B are soldered
+  straight to ground; they have to be reachable (jumper or lifted pin) to insert the 100 mOhm resistor between
+  SENSE and ground.
+- A bipolar low-side transistor cannot conduct backwards, so a shunt on a sense pin only ever sees current in one
+  direction (0 to +0.15 V at 1.5 A). With one chip driving both phases the reading is |I| and the sign has to be
+  inferred. With two chips, each phase can be built from one half-bridge of bridge A and one of bridge B of the
+  same chip (OUT1 and OUT3): each leg then has its own sense pin, the conducting one carries +|I| and the other
+  0, and their difference is the signed phase current. That needs four ADC inputs; only three have the PGA.
+- Saturation drop is about 2-3 V across the bridge at 1 A [VERIFY] and depends on current. The load-angle and
+  back-EMF estimators assume the commanded voltage reaches the winding, so on 12 V this error is as large as the
+  signal unless it is modelled. Use the highest supply the motor allows and expect to add a drop compensation.
+- Switching is slow; 20 kHz is near the top of what the part does comfortably [VERIFY].
+- Inputs are true half-bridge inputs (IN high = output high), enable pins ENA/ENB active high: the stepper build's
+  four independent PWM signals fit. There is no fault output; leave D2 pulled up.
+
+Both boards work from the same firmware tree; the DRV8316 path needs no firmware that does not already build,
+the L298N path does.
+
 ## Current sensing with the 100 mOhm shunts
 
 The RA6T3 PGA pseudo-differential mode takes the shunt voltage directly:
