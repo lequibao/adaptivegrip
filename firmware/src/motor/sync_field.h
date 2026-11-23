@@ -75,6 +75,11 @@ void  SyncField_IsrUpdate(sync_field_t *sf);
 /** Force the electrical angle (used when handing back from closed loop: keep the current vector where it was). */
 void  SyncField_SetThetaE(sync_field_t *sf, float theta_e);
 
+/** Take an offset that was being applied on top of the field into the reference itself (electrical rad): the
+ *  electrical angle and the mechanical position move together, so the reference says where the field really is.
+ *  Call from the current loop only. */
+void  SyncField_AbsorbOffset(sync_field_t *sf, float offset_e);
+
 static inline float SyncField_ThetaE(const sync_field_t *sf)      { return sf->theta_e; }
 static inline float SyncField_OmegaE(const sync_field_t *sf)      { return sf->omega_e; }
 static inline float SyncField_Current(const sync_field_t *sf)     { return sf->i_ref; }

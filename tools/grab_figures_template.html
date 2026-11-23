@@ -1,0 +1,560 @@
+<meta charset="utf-8">
+<title>AdaptiveGrip Hand Grabs</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: a bench record. One reading column; figures sit on their own surface, prose does not. */
+:root {
+  --plane: #f9f9f7;
+  --surface: #fcfcfb;
+  --ink: #0b0b0b;
+  --ink-2: #52514e;
+  --muted: #898781;
+  --grid: #e1e0d9;
+  --axis: #c3c2b7;
+  --ring: rgba(11, 11, 11, 0.10);
+  --s1: #2a78d6;            /* what the firmware knows or applies */
+  --s2: #eb6834;            /* what the reference encoder saw */
+  --on-fill: #ffffff;
+  --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --plane: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #898781;
+    --grid: #2c2c2a; --axis: #383835; --ring: rgba(255, 255, 255, 0.10);
+    --s1: #3987e5; --s2: #d95926; --on-fill: #ffffff; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --plane: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #898781;
+  --grid: #2c2c2a; --axis: #383835; --ring: rgba(255, 255, 255, 0.10);
+  --s1: #3987e5; --s2: #d95926; --on-fill: #ffffff; color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  background: var(--plane);
+  color: var(--ink);
+  font: 15px/1.55 var(--sans);
+}
+.page {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding-block: 40px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 48px;
+}
+.prose { max-width: 68ch; }
+p { margin: 0; }
+.stack { display: flex; flex-direction: column; gap: 14px; }
+
+.eyebrow {
+  font: 12px/1.4 var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+h1 {
+  margin: 0;
+  font-size: clamp(28px, 5vw, 42px);
+  line-height: 1.1;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+h2 {
+  margin: 0;
+  font-size: 21px;
+  line-height: 1.25;
+  font-weight: 650;
+  text-wrap: balance;
+}
+.lede { font-size: 17px; color: var(--ink-2); }
+.setup { font: 12.5px/1.5 var(--mono); color: var(--ink-2); }
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 24px;
+}
+.tile { border-top: 1px solid var(--axis); padding-top: 12px; display: flex; flex-direction: column; gap: 2px; }
+.tile-v { font-size: 34px; line-height: 1.1; font-weight: 650; }
+.tile-u { font-size: 16px; font-weight: 500; color: var(--ink-2); }
+.tile-l { color: var(--ink-2); font-size: 14px; }
+
+.fig {
+  background: var(--surface);
+  border: 1px solid var(--ring);
+  border-radius: 6px;
+  padding: 16px 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.fig-t { font-weight: 600; font-size: 14px; }
+.fig-s { color: var(--ink-2); font-size: 13px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(300px, 34%)), 1fr)); gap: 16px; }
+.note { color: var(--ink-2); font-size: 13.5px; max-width: 78ch; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 13px; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 8px; }
+.key { display: inline-block; width: 16px; height: 2px; border-radius: 1px; flex: none; }
+.key.s1 { background: var(--s1); }
+.key.s2 { background: var(--s2); }
+
+.chart { position: relative; min-width: 0; }
+.chart svg { display: block; outline-offset: 2px; }
+.chart svg:focus-visible, .chart .row:focus-visible { outline: 2px solid var(--s1); }
+.chart .row { outline-offset: -2px; }
+.tick { fill: var(--muted); font: 11px var(--sans); font-variant-numeric: tabular-nums; }
+.ann { fill: var(--ink-2); font: 11px var(--sans); }
+.rowlab { fill: var(--ink); font: 13px var(--sans); }
+.val { fill: var(--ink); font: 12.5px var(--sans); font-variant-numeric: tabular-nums;
+       paint-order: stroke; stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; }
+.val.in { fill: var(--on-fill); stroke: none; }
+.gridl { stroke: var(--grid); stroke-width: 1; }
+.axisl { stroke: var(--axis); stroke-width: 1; }
+.refl { stroke: var(--muted); stroke-width: 1; }
+.cross { stroke: var(--muted); stroke-width: 1; }
+.line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.line.s1, .dot.s1 { stroke: var(--s1); }
+.line.s2, .dot.s2 { stroke: var(--s2); }
+.dot { stroke: var(--surface); stroke-width: 2; }
+.dot.s1 { fill: var(--s1); stroke: var(--surface); }
+.dot.s2 { fill: var(--s2); stroke: var(--surface); }
+.bar { fill: var(--s1); }
+.row { fill: transparent; }
+.row:hover + .bar, .row:focus + .bar { opacity: 0.82; }
+
+.tip {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  background: var(--surface);
+  border: 1px solid var(--ring);
+  border-radius: 6px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+  padding: 8px 10px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+.tip[hidden] { display: none; }
+.tip-h { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.tip-r { display: flex; align-items: center; gap: 8px; }
+.tip-r strong { font-weight: 650; font-variant-numeric: tabular-nums; }
+.tip-l { color: var(--ink-2); }
+
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 7px 12px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th:first-child, td:first-child, th.l, td.l { text-align: left; }
+thead th { font-weight: 600; color: var(--ink-2); font-size: 12.5px; border-bottom-color: var(--axis); vertical-align: bottom; }
+details { font-size: 13.5px; }
+summary { cursor: pointer; color: var(--ink-2); padding: 4px 0; width: fit-content; }
+summary:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
+details .scroll { margin-top: 8px; max-height: 420px; overflow-y: auto; }
+
+ol.steps { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 10px; max-width: 72ch; }
+ul.limits { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 8px; max-width: 72ch; }
+.formula {
+  font: 13.5px/1.6 var(--mono);
+  background: var(--surface);
+  border: 1px solid var(--ring);
+  border-radius: 6px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  white-space: nowrap;
+  max-width: 72ch;
+}
+code { font: 0.92em var(--mono); }
+footer { color: var(--ink-2); font-size: 13px; border-top: 1px solid var(--axis); padding-top: 16px; }
+</style>
+
+<div class="page">
+
+  <header class="stack">
+    <div class="eyebrow">AdaptiveGrip · bench record · 22 November 2026</div>
+    <h1>Firm or soft, told from the motor alone</h1>
+    <p class="lede prose">A brushless motor closes on an object with no position sensor in the control loop. From its
+      own currents and voltages the firmware notices the contact, stops, holds, and says whether the object was rigid
+      or gave way. An encoder on the shaft, used only as a witness, shows what the rotor really did.</p>
+    <p class="setup">FPB-RA6T3 · SimpleFOCMini v2 (DRV8316) · 2804 gimbal motor, 7 pole pairs · 12 V · approach 20 rad/s
+      at 0.3 A · bare rotor, hand as the object · virtual 150:1 reduction</p>
+  </header>
+
+  <section class="tiles" aria-label="Headline results">
+    <div class="tile">
+      <div class="tile-v">4 <span class="tile-u">of 4</span></div>
+      <div class="tile-l">labelled grabs classed as the hand intended: two firm as rigid, two soft as soft</div>
+    </div>
+    <div class="tile">
+      <div class="tile-v">13×</div>
+      <div class="tile-l">between the softest firm reading (1.8 rad/A) and the stiffest soft one (23.5 rad/A)</div>
+    </div>
+    <div class="tile">
+      <div class="tile-v">0.04 <span class="tile-u">rad</span></div>
+      <div class="tile-l">most the rotor moved while the grip was held after the stop</div>
+    </div>
+  </section>
+
+  <section class="stack">
+    <h2>Four grabs, two kinds</h2>
+    <p class="prose">The rotor was grabbed by hand four times: twice firmly, twice through a cloth that was tightened
+      until the rotor stopped. For each stop the firmware reports how far the field had to travel while the load
+      built up, per ampere of added torque-producing current. A rigid object needs almost no travel. A soft one
+      needs a lot.</p>
+    <div class="fig">
+      <div class="fig-t">Object compliance reported by the firmware, rad/A</div>
+      <div class="fig-s">Class limits: rigid below 3, soft above 10, medium in between.</div>
+      <div class="chart" id="bars"></div>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead><tr>
+          <th>Grab</th><th class="l">What the hand did</th><th>Field travel during the rise</th>
+          <th>Rise lasted</th><th>Object compliance</th><th class="l">Class given</th>
+        </tr></thead>
+        <tbody id="grabrows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="stack">
+    <h2>The last 93 ms before each stop</h2>
+    <p class="prose">Load angle is how far the rotor lags the rotating field, in electrical radians. It is the
+      motor's own measure of how hard it is pushing. The firmware stops when its estimate stays above 1.0 rad.
+      In a firm grab the angle climbs from zero in 10 to 25 ms. In a soft grab it has been climbing for a
+      long time already and creeps up to the limit.</p>
+    <div class="legend" aria-hidden="true">
+      <span><i class="key s1"></i>Firmware estimate, from currents and voltages</span>
+      <span><i class="key s2"></i>Encoder, reference only</span>
+    </div>
+    <div class="grid2" id="angles"></div>
+    <p class="note">Recorded on the board at 2.5 kHz. The encoder curve has no absolute zero, so it is shifted to
+      match the estimate over the first 10 ms of each window. The estimate is frozen at the stop and not drawn
+      after it. The jump in the encoder curve at 0 ms is real: see the last section.</p>
+    <details>
+      <summary>Table of these curves, every 3.2 ms</summary>
+      <div class="scroll"><table id="angletable"></table></div>
+    </details>
+  </section>
+
+  <section class="stack">
+    <h2>Rotor against field</h2>
+    <p class="prose">The field is driven at a fixed 20 rad/s whatever happens. When something holds the rotor, the
+      rotor falls behind, and that gap is what the motor feels. The firm grab brakes the rotor to half speed within
+      15 ms. The soft grab slows it only slightly, which is why it takes so much longer to reach the limit.</p>
+    <div class="legend" aria-hidden="true">
+      <span><i class="key s1"></i>Field speed applied by the firmware</span>
+      <span><i class="key s2"></i>Rotor speed from the encoder</span>
+    </div>
+    <div class="grid2" id="speeds"></div>
+    <p class="note">Speeds are the slope of the recorded positions over ±2 ms. The rotor speed ripples by about
+      ±2 rad/s even when running free. After the stop the field stands still and the rotor is still catching up
+      with it when the 9 ms of recording end. The spike in field speed just before the stop is the 0.3 rad jump
+      described in the last section.</p>
+    <details>
+      <summary>Table of these curves, every 3.2 ms</summary>
+      <div class="scroll"><table id="speedtable"></table></div>
+    </details>
+  </section>
+
+  <section class="stack">
+    <h2>How the firmware decides</h2>
+    <ol class="steps">
+      <li>The field turns at the commanded speed with a fixed current. The rotor follows it, lagging by the load
+        angle δ. Torque is K<sub>t</sub>·I·sin δ, so a growing δ means a growing load.</li>
+      <li>Twenty thousand times a second the firmware works out δ from the voltage it applies and the current it
+        measures. No position sensor is involved.</li>
+      <li>When δ stays above 1.0 rad the field is stopped where it is. That is the contact, and the grip is then
+        held at a current chosen for the kind of object.</li>
+      <li>The kind of object comes from the approach itself: how far the field travelled from the moment δ left
+        its free-running band until the stop condition first appeared.</li>
+    </ol>
+    <div class="formula">compliance = (field travel − Δδ / pole pairs) / (I · (sin δ₁ − sin δ₀)) &nbsp; [rad/A]</div>
+    <p class="note">Grab 3 as an example: 7.27 rad of travel at 0.3 A while δ went from 0.4 to about 0.9 rad gives
+      61 rad/A. Grab 1 travelled 0.017 rad, less than the load angle itself grew, so it reads 0.</p>
+  </section>
+
+  <section class="stack">
+    <h2>What this does not show yet</h2>
+    <ul class="limits">
+      <li>Four grabs, by hand, on a bare rotor. The class limits of 3 and 10 rad/A fit this set-up only and have
+        to be set again on the vise with real objects.</li>
+      <li>The estimate runs late in a fast event. In grab 1 the encoder shows the load angle rising 8 to 10 ms
+        before the estimate moves, so the stop comes with the true angle near 1.2 rad instead of 1.0.</li>
+      <li>In these recordings the applied field jumps forward by about 0.3 rad in one sample at the stop, because
+        the damping offset was dropped at once. It is the step in the encoder curves at 0 ms and it pushed the load
+        angle to about 1.5 rad for a moment. The firmware has been corrected since: the field now stays where it
+        stopped. Two grabs recorded afterwards confirm it: at the stop the field moves no more than in any
+        other sample, and in the firm grab the true load angle stays at 1.0 rad.</li>
+      <li>The soft grabs built up over 364 and 162 ms. The board keeps 93 ms before the stop, so their curves show
+        only the end.</li>
+      <li>Below about 14 rad/s at the motor the estimate is not valid. Nothing measured after the rotor has
+        stopped is used.</li>
+    </ul>
+  </section>
+
+  <footer>Traces: <code>docs/data/2026-11-22-hand-grabs/</code>, read from the board with
+    <code>tools/contact_dump.py</code>. Page built by <code>tools/make_grab_figures.py</code>.</footer>
+</div>
+
+<script>
+(function () {
+  var D = __DATA__;
+  var NS = 'http://www.w3.org/2000/svg';
+  var T = D.t, N = T.length;
+
+  function fmt(v, d) { return v == null ? '–' : v.toFixed(d).replace('-', '−'); }
+  function S(name, attrs, parent, text) {
+    var e = document.createElementNS(NS, name);
+    for (var k in attrs) { e.setAttribute(k, attrs[k]); }
+    if (text != null) { e.textContent = text; }
+    if (parent) { parent.appendChild(e); }
+    return e;
+  }
+  function H(name, cls, parent, text) {
+    var e = document.createElement(name);
+    if (cls) { e.className = cls; }
+    if (text != null) { e.textContent = text; }
+    if (parent) { parent.appendChild(e); }
+    return e;
+  }
+  function onResize(host, draw) {
+    var last = -1;
+    function go() { var w = host.clientWidth; if (w !== last) { last = w; draw(); } }
+    if (window.ResizeObserver) { new ResizeObserver(go).observe(host); } else { window.addEventListener('resize', go); }
+    go();
+  }
+  function placeTip(tip, host, x, top) {
+    tip.hidden = false;
+    var tw = tip.offsetWidth, W = host.clientWidth;
+    var left = x + 12;
+    if (left + tw > W) { left = x - 12 - tw; }
+    tip.style.left = Math.max(0, left) + 'px';
+    tip.style.top = top + 'px';
+  }
+
+  /* Line chart: one y axis, crosshair that snaps to the nearest sample, one read-out for every series. */
+  function lineChart(host, cfg) {
+    var tip = H('div', 'tip');
+    tip.hidden = true;
+    var idx = -1;
+
+    function draw() {
+      var W = host.clientWidth || 320, HT = 232;
+      var m = { l: 34, r: 12, t: 22, b: 26 };
+      var pw = W - m.l - m.r, ph = HT - m.t - m.b;
+      var t0 = T[0], t1 = T[N - 1];
+      function x(v) { return m.l + (v - t0) / (t1 - t0) * pw; }
+      function y(v) { return m.t + (cfg.y1 - v) / (cfg.y1 - cfg.y0) * ph; }
+
+      host.textContent = '';
+      var svg = S('svg', { width: W, height: HT, viewBox: '0 0 ' + W + ' ' + HT, role: 'img', tabindex: 0,
+                           'aria-label': cfg.aria }, host);
+      host.appendChild(tip);
+
+      cfg.yTicks.forEach(function (v) {
+        S('line', { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), 'class': v === 0 ? 'axisl' : 'gridl' }, svg);
+        S('text', { x: m.l - 6, y: y(v) + 4, 'text-anchor': 'end', 'class': 'tick' }, svg, fmt(v, cfg.tickDigits));
+      });
+      [-80, -60, -40, -20, 0].forEach(function (v) {
+        S('line', { x1: x(v), x2: x(v), y1: m.t + ph, y2: m.t + ph + 4, 'class': 'axisl' }, svg);
+        S('text', { x: x(v), y: HT - 7, 'text-anchor': 'middle', 'class': 'tick' }, svg, v === 0 ? '0 ms' : fmt(v, 0));
+      });
+      S('text', { x: 2, y: 12, 'class': 'tick' }, svg, cfg.unit);
+      S('line', { x1: x(0), x2: x(0), y1: m.t, y2: m.t + ph, 'class': 'refl' }, svg);
+      S('text', { x: x(0), y: 12, 'text-anchor': 'middle', 'class': 'ann' }, svg, 'stop');
+      if (cfg.ref) {
+        S('line', { x1: m.l, x2: W - m.r, y1: y(cfg.ref.v), y2: y(cfg.ref.v), 'class': 'refl' }, svg);
+        S('text', { x: m.l + 4, y: y(cfg.ref.v) - 5, 'class': 'ann' }, svg, cfg.ref.label);
+      }
+
+      cfg.series.forEach(function (s) {
+        var d = '', pen = false;
+        s.v.forEach(function (v, i) {
+          if (v == null) { pen = false; return; }
+          d += (pen ? 'L' : 'M') + x(T[i]).toFixed(1) + ' ' + y(v).toFixed(1);
+          pen = true;
+        });
+        S('path', { d: d, 'class': 'line ' + s.cls }, svg);
+      });
+
+      var g = S('g', { visibility: 'hidden' }, svg);
+      var cross = S('line', { y1: m.t, y2: m.t + ph, 'class': 'cross' }, g);
+      var dots = cfg.series.map(function (s) { return S('circle', { r: 5, 'class': 'dot ' + s.cls }, g); });
+
+      function show(i) {
+        idx = i;
+        var tx = x(T[i]);
+        cross.setAttribute('x1', tx); cross.setAttribute('x2', tx);
+        tip.textContent = '';
+        H('div', 'tip-h', tip, fmt(T[i], 1) + ' ms');
+        cfg.series.forEach(function (s, k) {
+          var v = s.v[i];
+          if (v == null) { dots[k].setAttribute('visibility', 'hidden'); }
+          else {
+            dots[k].setAttribute('visibility', 'inherit');
+            dots[k].setAttribute('cx', tx); dots[k].setAttribute('cy', y(v));
+          }
+          var r = H('div', 'tip-r', tip);
+          H('span', 'key ' + s.cls, r);
+          H('strong', null, r, v == null ? 'frozen' : fmt(v, cfg.digits) + ' ' + cfg.unitShort);
+          H('span', 'tip-l', r, s.short);
+        });
+        g.setAttribute('visibility', 'visible');
+        placeTip(tip, host, tx, m.t + 6);
+      }
+      function hide() { idx = -1; g.setAttribute('visibility', 'hidden'); tip.hidden = true; }
+
+      svg.addEventListener('pointermove', function (e) {
+        var r = svg.getBoundingClientRect();
+        var i = Math.round((e.clientX - r.left - m.l) / pw * (N - 1));
+        show(Math.max(0, Math.min(N - 1, i)));
+      });
+      svg.addEventListener('pointerleave', hide);
+      svg.addEventListener('focus', function () { if (idx < 0) { show(T.indexOf(0)); } });
+      svg.addEventListener('blur', hide);
+      svg.addEventListener('keydown', function (e) {
+        var step = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+        if (!step) { return; }
+        e.preventDefault();
+        var i = (idx < 0 ? T.indexOf(0) : idx) + step * (e.shiftKey ? 10 : 1);
+        show(Math.max(0, Math.min(N - 1, i)));
+      });
+    }
+    onResize(host, draw);
+  }
+
+  /* Bars: one series, one colour; each row is its own hover and focus target. */
+  function barChart(host, rows) {
+    var tip = H('div', 'tip');
+    tip.hidden = true;
+    function draw() {
+      var W = host.clientWidth || 320;
+      var m = { l: 72, r: 16, t: 20, b: 24 }, RH = 36, BH = 16, MAX = 70;
+      var HT = m.t + rows.length * RH + m.b, pw = W - m.l - m.r, ph = rows.length * RH;
+      function x(v) { return m.l + v / MAX * pw; }
+
+      host.textContent = '';
+      var svg = S('svg', { width: W, height: HT, viewBox: '0 0 ' + W + ' ' + HT, role: 'group',
+                           'aria-label': 'Object compliance of the four grabs' }, host);
+      host.appendChild(tip);
+      var narrow = pw < 420;
+      for (var v = 0; v <= MAX; v += (narrow ? 20 : 10)) {
+        S('line', { x1: x(v), x2: x(v), y1: m.t, y2: m.t + ph, 'class': v === 0 ? 'axisl' : 'gridl' }, svg);
+        S('text', { x: x(v), y: HT - 7, 'text-anchor': 'middle', 'class': 'tick' }, svg, String(v));
+      }
+      [3, 10].forEach(function (limit) {
+        S('line', { x1: x(limit), x2: x(limit), y1: m.t - 4, y2: m.t + ph, 'class': 'refl' }, svg);
+      });
+      S('text', { x: x(3) - 4, y: 12, 'text-anchor': 'end', 'class': 'ann' }, svg, '3');
+      S('text', { x: x(10) + 4, y: 12, 'text-anchor': 'start', 'class': 'ann' }, svg, '10 rad/A');
+
+      rows.forEach(function (r, k) {
+        var top = m.t + k * RH, by = top + (RH - BH) / 2, x0 = x(0), x1 = x(r.compliance), w = x1 - x0;
+        S('text', { x: m.l - 10, y: top + RH / 2 + 4, 'text-anchor': 'end', 'class': 'rowlab' }, svg,
+          r.n + ' · ' + r.kind);
+        var hit = S('rect', { x: 0, y: top, width: W, height: RH, 'class': 'row', tabindex: 0, role: 'img',
+                              'aria-label': 'Grab ' + r.n + ', ' + r.kind + ': ' + fmt(r.compliance, 1) +
+                                            ' rad/A, classed ' + r.cls }, svg);
+        if (w > 0.5) {
+          var rr = Math.min(4, w / 2);
+          S('path', { d: 'M' + x0 + ' ' + by + 'H' + (x1 - rr) + 'Q' + x1 + ' ' + by + ' ' + x1 + ' ' + (by + rr) +
+                         'V' + (by + BH - rr) + 'Q' + x1 + ' ' + (by + BH) + ' ' + (x1 - rr) + ' ' + (by + BH) +
+                         'H' + x0 + 'Z', 'class': 'bar', 'pointer-events': 'none' }, svg);
+        } else {
+          S('g', { 'pointer-events': 'none' }, svg);
+        }
+        var label = S('text', { y: top + RH / 2 + 4, 'class': 'val', 'pointer-events': 'none' }, svg,
+                      fmt(r.compliance, 1) + ' · ' + r.cls);
+        var lw = label.getComputedTextLength ? label.getComputedTextLength() : 70;
+        if (x1 + 8 + lw <= W - 2) { label.setAttribute('x', x1 + 8); }
+        else { label.setAttribute('x', x1 - 8); label.setAttribute('text-anchor', 'end'); label.setAttribute('class', 'val in'); }
+
+        function show() {
+          tip.textContent = '';
+          H('div', 'tip-h', tip, 'Grab ' + r.n + ' · ' + r.kind);
+          [[fmt(r.compliance, 1) + ' rad/A', 'object compliance'],
+           [fmt(r.travel, r.travel < 1 ? 3 : 2) + ' rad', 'field travel during the rise'],
+           [r.rise_ms + ' ms', 'the rise lasted'],
+           [r.cls, 'class given']].forEach(function (p) {
+            var row = H('div', 'tip-r', tip);
+            H('strong', null, row, p[0]);
+            H('span', 'tip-l', row, p[1]);
+          });
+          placeTip(tip, host, Math.min(x1, W * 0.45), top + RH - 4);
+        }
+        function hide() { tip.hidden = true; }
+        hit.addEventListener('pointerenter', show);
+        hit.addEventListener('pointerleave', hide);
+        hit.addEventListener('focus', show);
+        hit.addEventListener('blur', hide);
+      });
+    }
+    onResize(host, draw);
+  }
+
+  function panel(parent, title, sub) {
+    var f = H('div', 'fig', parent);
+    H('div', 'fig-t', f, title);
+    H('div', 'fig-s', f, sub);
+    return H('div', 'chart', f);
+  }
+
+  barChart(document.getElementById('bars'), D.grabs);
+
+  var gr = document.getElementById('grabrows');
+  D.grabs.forEach(function (g) {
+    var tr = H('tr', null, gr);
+    H('td', null, tr, String(g.n));
+    H('td', 'l', tr, g.kind === 'firm' ? 'Firm grab' : 'Soft grab, through a cloth');
+    H('td', null, tr, fmt(g.travel, g.travel < 1 ? 3 : 2) + ' rad');
+    H('td', null, tr, (g.rise_ms < 100 ? 'about ' : '') + g.rise_ms + ' ms');
+    H('td', null, tr, fmt(g.compliance, 1) + ' rad/A');
+    H('td', 'l', tr, g.cls);
+  });
+
+  var angles = document.getElementById('angles');
+  D.grabs.forEach(function (g) {
+    lineChart(panel(angles, 'Grab ' + g.n + ' · ' + g.kind, 'Load angle, electrical radians · classed ' + g.cls),
+      { y0: -0.5, y1: 1.75, yTicks: [-0.5, 0, 0.5, 1, 1.5], tickDigits: 1, digits: 2, unit: 'rad', unitShort: 'rad',
+        ref: { v: 1.0, label: 'stop limit 1.0 rad' },
+        aria: 'Load angle around the stop of grab ' + g.n + ', ' + g.kind + ': firmware estimate and encoder. ' +
+              'Arrow keys move the read-out.',
+        series: [{ cls: 's1', short: 'estimate', v: g.est }, { cls: 's2', short: 'encoder', v: g.enc }] });
+  });
+
+  var speeds = document.getElementById('speeds');
+  [D.grabs[0], D.grabs[2]].forEach(function (g) {
+    lineChart(panel(speeds, 'Grab ' + g.n + ' · ' + g.kind, 'Speed at the motor, rad/s'),
+      { y0: 0, y1: 32, yTicks: [0, 10, 20, 30], tickDigits: 0, digits: 1, unit: 'rad/s', unitShort: 'rad/s',
+        aria: 'Field speed and rotor speed around the stop of grab ' + g.n + ', ' + g.kind + '. ' +
+              'Arrow keys move the read-out.',
+        series: [{ cls: 's1', short: 'field', v: g.field }, { cls: 's2', short: 'rotor', v: g.rotor }] });
+  });
+
+  function dataTable(table, grabs, cols, digits) {
+    var head = H('tr', null, H('thead', null, table));
+    H('th', null, head, 'Time, ms');
+    grabs.forEach(function (g) {
+      cols.forEach(function (c) { H('th', null, head, g.n + ' ' + g.kind + ', ' + c[1]); });
+    });
+    var body = H('tbody', null, table);
+    for (var i = 0; i < N; i += 8) {
+      var tr = H('tr', null, body);
+      H('td', null, tr, fmt(T[i], 1));
+      grabs.forEach(function (g) {
+        cols.forEach(function (c) { H('td', null, tr, fmt(g[c[0]][i], digits)); });
+      });
+    }
+  }
+  dataTable(document.getElementById('angletable'), D.grabs, [['est', 'estimate'], ['enc', 'encoder']], 2);
+  dataTable(document.getElementById('speedtable'), [D.grabs[0], D.grabs[2]], [['field', 'field'], ['rotor', 'rotor']], 1);
+})();
+</script>

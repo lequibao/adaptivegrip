@@ -201,6 +201,7 @@ static void Motor_HandBackToSync(motor_t *m)
     float delta    = asinf(ratio);
     uint32_t key = AG_HAL_EnterCritical();
     SyncField_SetThetaE(&m->sf, Observer_Theta(&m->obs) + delta);
+    m->damp_offset_e = 0.0f;   /* the angle is defined afresh here; an old offset would step it next period */
     SyncField_ForceCurrent(&m->sf, i_target);
     m->in_closed_loop = false;
     m->closed_loop_holdoff_s = 0.3f;
@@ -520,8 +521,16 @@ void Motor_CurrentIsr(motor_t *m, const ag_hal_adc_frame_t *frame)
                 m->damp_offset_e *= 0.999f;
                 if (!SyncField_Moving(&m->sf))
                 {
+                    /* The field has stopped with the offset still in it (a contact stop leaves it at its limit,
+                     * retarded). Dropping it here would step the field by up to 0.3 rad into the object at the
+                     * very moment of contact [bench 2026-11-22: +0.29 rad in one sample on all four grabs]. The
+                     * field stays where it is and the reference is moved to it instead. */
                     m->damp_lpf.primed = false;
-                    m->damp_offset_e = 0.0f;
+                    if (m->damp_offset_e != 0.0f)
+                    {
+                        SyncField_AbsorbOffset(&m->sf, m->damp_offset_e);
+                        m->damp_offset_e = 0.0f;
+                    }
                 }
             }
         }

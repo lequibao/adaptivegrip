@@ -416,6 +416,28 @@ completely; it was catching up with the frozen field.
 Not explained: why two of the three earlier grabs produced no rise measurement. It did not happen in these
 four; the trace will show it if it recurs.
 
+*Field step at the contact stop, found and removed.* Drawing the four traces (`tools/make_grab_figures.py`,
+page in `docs/figures/hand-grabs.html`) showed the applied field jumping forward by 0.042 rad at the motor,
+0.29 rad electrical, in the one sample at the latch, in all four grabs. Cause: the I/f damping offset. During the
+load rise the damping holds the field back and the offset runs to its limit of 0.3 rad; the period after the
+field stops, `Motor_CurrentIsr` set the offset to zero, which moves the field by the same amount at once. The true
+load angle went from about 1.2 to about 1.5 rad at the moment of contact, the edge of pull-out. Fix: when the
+field stops the offset is taken into the reference instead (`SyncField_AbsorbOffset`: electrical angle and
+mechanical position together), so the field stays where it stopped and the position reference says where it
+really is (at most 0.043 rad at the motor per stop). The hand-back from closed loop clears the offset, because the
+angle is defined afresh there. New check in the motor simulation: largest change of the applied angle between two
+current-loop periods across a contact stop; it read 0.15 rad (stepper) and 0.25 rad (BLDC) before the change and
+is below 0.03 rad now. 358 checks pass. The published traces of that day predate the fix and keep the step.
+
+*Field step fix confirmed [bench].* One firm and one soft grab by the user with the new firmware
+(`docs/data/2026-11-22-field-step-fix/`). In the sample at the latch the field moves 0.001 and 0.008 rad at the
+motor (ordinary motion is 0.008 rad per sample), against 0.042 and 0.047 rad before; the largest movement in any
+sample is 0.009 rad, well before the latch. In the firm grab the true load angle is 1.05 rad just before the
+latch and 0.99 rad at it, instead of going from 1.23 to 1.49. The soft grab read 41.4 rad/A, class soft. The
+firmware's reading of the firm grab was lost: it only goes out as a console line, no recording was running, and
+`status` keeps the last contact only. Rebuilt from the trace it is about 1 rad/A (rigid range). In that firm
+grab the rotor had slowed to half speed 16 ms before the latch and was back at 22 rad/s when the field stopped.
+
 *Identification failed once, then passed [bench].* One `ident` stopped with "current reads negative for positive
 voltage" and (as designed since this morning) the stage went off and the gripper to FAULT. It had passed five
 times on this set-up and passed again afterwards. The trace buffer had already frozen on an earlier glitch, so
@@ -460,6 +482,8 @@ Earlier notes from the same day, before the parts were named:
       mechanism with real objects and set the thresholds there.
 - [ ] Two of three earlier grabs gave no rise measurement; cause unknown, watch for it with the contact trace.
 - [ ] **[bench]** Not yet seen on hardware: a blocked return move being stopped.
+- [ ] Keep the firmware's own reading (travel, compliance, class) with each contact trace slot, so a grab made
+      without a console recording does not lose it.
 - [ ] The trace buffer freezes on the first glitch after enable and then misses later events: re-arm it.
 - [ ] The software-I2C AS5600 driver has never met a real device; the Z index is unused.
 - [ ] Current resolution with 0.15 V/A is 5.4 mA/count: decide on oversampling once real noise is seen.

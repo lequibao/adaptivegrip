@@ -112,3 +112,9 @@ void SyncField_SetThetaE(sync_field_t *sf, float theta_e)
 {
     sf->theta_e = AG_WrapPi(theta_e);
 }
+
+void SyncField_AbsorbOffset(sync_field_t *sf, float offset_e)
+{
+    sf->theta_e     = AG_WrapPi(sf->theta_e + offset_e);
+    sf->mech_angle += offset_e / sf->pole_pairs;
+}

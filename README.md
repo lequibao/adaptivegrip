@@ -16,7 +16,7 @@ algorithm choices is in [reports/Sensorless gripper motor control RA6T3.md](repo
 | `firmware/src/` | Portable core (C11, no vendor headers): d/q current control, synchronous (I/f) field drive, back-EMF load-angle estimator, flux observer + PLL, flux odometer for standstill load-angle tracking, contact reflex, gripper state machine, compliance probe, command/telemetry, faults. |
 | `firmware/port/ra6t3/` | FPB-RA6T3 port on FSP 5.4.0 (the version Renesas' own FPB-RA6T3 example uses; its static linker script is reused): GPT PWM (three-phase or dual H-bridge), ADC with PGA and sample-and-hold triggered at the carrier trough, POEG kill path, SCI UART, AGT tick. Generated configuration headers, vector table, pin table, linker scripts, CMake. |
 | `firmware/port/host/` | Host HAL with a motor + object plant model so the whole control chain runs and is regression tested on a PC. |
-| `tests/` | 356 checks: math, current scaling, configuration, contact detection, compliance, motor-level simulation (stepper and BLDC), full gripper cycles on rigid and soft objects, fault path. |
+| `tests/` | 358 checks: math, current scaling, configuration, contact detection, compliance, motor-level simulation (stepper and BLDC), full gripper cycles on rigid and soft objects, fault path. |
 | `tools/` | `fspgen.py` (FSP config headers from the pack XML without the GUI), `fetch_fsp.py` (download/assemble FSP sources), simulation and experiment runners. |
 | `docs/` | [hardware.md](docs/hardware.md) wiring and pin tables, [bringup.md](docs/bringup.md) step-by-step procedure, [engineering-log.md](docs/engineering-log.md). |
 

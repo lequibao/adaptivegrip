@@ -12,7 +12,25 @@ static motor_t     s_motor;
 static sim_motor_t s_sim;
 static ag_config_t s_cfg;
 
-static void MotorIsr(const ag_hal_adc_frame_t *frame, void *ctx) { (void) ctx; Motor_CurrentIsr(&s_motor, frame); }
+/* Largest change of the applied field angle between two consecutive current-loop periods (electrical rad). A
+ * synchronous drive must never step its field: the rotor sees a step as a torque kick of the same size. */
+static float s_field_prev;
+static float s_field_step_max;
+
+static void FieldStepReset(void)
+{
+    s_field_prev     = s_motor.state.angle_applied_rad;
+    s_field_step_max = 0.0f;
+}
+
+static void MotorIsr(const ag_hal_adc_frame_t *frame, void *ctx)
+{
+    (void) ctx;
+    Motor_CurrentIsr(&s_motor, frame);
+    float step = fabsf(AG_WrapPi(s_motor.state.angle_applied_rad - s_field_prev));
+    if (step > s_field_step_max) { s_field_step_max = step; }
+    s_field_prev = s_motor.state.angle_applied_rad;
+}
 static void TickIsr(void *ctx) { (void) ctx; Motor_Tick(&s_motor); }
 
 static void Setup(ag_motor_type_t type, float kt)
@@ -107,6 +125,7 @@ static void StepperTests(void)
     s_sim.p.object_present = true;
     s_sim.p.object_angle   = s_sim.theta_m + 0.3f;
     s_sim.p.object_k       = 50.0f;
+    FieldStepReset();
     bool latched = false;
     for (int k = 0; k < 200 && !latched; k++)
     {
@@ -118,6 +137,9 @@ static void StepperTests(void)
     CHECK(ms.velocity_cmd_rad_s == 0.0f);
     HostHal_RunMs(100);
     Motor_Snapshot(&s_motor, &ms);
+    /* The field stops where it is. At 3 rad/s it advances 7.5 mrad per period; the damping offset built up during
+     * the load rise (up to 0.3 rad) must stay in the field when it stops, not be taken out in one period. */
+    CHECK_MSG(s_field_step_max < 0.03f, "field stepped %g rad in one period at the stop", (double) s_field_step_max);
     float delta_hold = Sim_LoadAngle(&s_sim, ms.angle_cmd_rad);
     CHECK_MSG(delta_hold > 0.3f && delta_hold < AG_HALF_PI + 0.2f, "load angle after freeze %g", (double) delta_hold);
     CHECK_MSG(s_sim.object_force_proxy > 0.0f, "object not loaded (rotor %g, object %g)", (double) s_sim.theta_m, (double) s_sim.p.object_angle);
@@ -207,6 +229,7 @@ static void BldcTests(void)
     s_sim.p.object_present = true;
     s_sim.p.object_angle   = s_sim.theta_m + 0.4f;
     s_sim.p.object_k       = 20.0f;
+    FieldStepReset();
     bool latched = false;
     for (int k = 0; k < 300 && !latched; k++)
     {
@@ -217,6 +240,7 @@ static void BldcTests(void)
     CHECK_MSG(latched, "no contact (load=%g lock=%d ratio=%g)", (double) ms.load.load_metric, (int) ms.observer_locked, (double) ms.load.bemf_ratio);
     HostHal_RunMs(300);
     Motor_Snapshot(&s_motor, &ms);
+    CHECK_MSG(s_field_step_max < 0.03f, "field stepped %g rad in one period at the stop", (double) s_field_step_max);
     CHECK(!s_motor.in_closed_loop);
     CHECK_NEAR(ms.i_dq.x, 0.5f, 0.06);
     CHECK_MSG(s_sim.object_force_proxy > 0.0f, "rotor %g object %g", (double) s_sim.theta_m, (double) s_sim.p.object_angle);
