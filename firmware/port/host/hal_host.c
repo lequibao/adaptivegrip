@@ -105,6 +105,7 @@ void AG_HAL_LedSet(uint8_t index, bool on) { if (index < 2u) { s_led[index] = on
 static bool s_button;
 bool HostHal_Led(uint8_t index) { return (index < 2u) ? s_led[index] : false; }
 void HostHal_SetButton(bool pressed) { s_button = pressed; }
+void HostHal_SetTimeUs(uint32_t time_us) { s_time_us = time_us; }
 bool AG_HAL_ButtonPressed(void) { return s_button; }
 void AG_HAL_DebugDac(uint8_t channel, float value_0_to_1) { (void) channel; (void) value_0_to_1; }
 uint32_t AG_HAL_EnterCritical(void) { return 0u; }

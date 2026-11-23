@@ -15,6 +15,7 @@
 #include "gripper/gripper.h"
 #include "system/fault_manager.h"
 #include "math/ag_math.h"
+#include "motor/contact_trace.h"
 
 #define FAST_RAMP        1.0e6f
 #define LOAD_STEP_MIN_E  0.15f
@@ -194,8 +195,11 @@ bool Gripper_SetCurrent(gripper_t *g, float amps)
         float old = g->status.hold_current_a;
         g->status.hold_current_a = amps;
         Motor_Hold(g->motor, amps, g->cfg->grip.grip_ramp_a_per_s);
-        /* The rotor relaxes toward (or away from) the field when the current changes: track it and re-load. */
-        if (AG_Abs(amps - old) > 0.02f)
+        /* The rotor relaxes toward (or away from) the field when the current changes: track it and re-load.
+         * Not in the stop-and-hold mode: that mode exists because the quasi-static loading cannot be trusted on
+         * the motor it is used with, so there the field stays frozen and only the current changes. (Without
+         * this a `set_current` during a hold left HOLD for the re-load phases [bench 2026-11-22].) */
+        if (!g->cfg->grip.hold_after_contact && (AG_Abs(amps - old) > 0.02f))
         {
             g->reload_sign      = (amps > old) ? 1.0f : -1.0f;
             g->reload_requested = true;
@@ -331,6 +335,8 @@ static void Gripper_DynamicCompliance(gripper_t *g)
 
 static void Gripper_EnterContact(gripper_t *g)
 {
+    /* Whether the fast loop latched this contact must be read first: disarming the reflex clears the flag. */
+    bool latched = Motor_ContactLatched(g->motor);
     /* Freeze the field immediately at the approach current; the rotor keeps its (dynamic) load angle. */
     Motor_SetClosedLoopAllowed(g->motor, false);
     Motor_SetStopOnContact(g->motor, false);
@@ -342,7 +348,7 @@ static void Gripper_EnterContact(gripper_t *g)
      * degrees), so the seed is bounded to that band: the estimate overshoots during the fast transient of an
      * impact. The odometer start is also taken at the latch instant (fast loop), not at this tick. */
     float target = g->cfg->grip.load_angle_target_rad;
-    if (Motor_ContactLatched(g->motor))
+    if (latched)
     {
         float seed = g->motor->latch_delta_valid ? AG_Abs(g->motor->latch_delta_fast) : target;
         g->delta_now = AG_Clamp(seed, target - 0.1f, AG_HALF_PI);
@@ -360,6 +366,14 @@ static void Gripper_EnterContact(gripper_t *g)
     if (g->cfg->grip.dynamic_compliance_enabled)
     {
         Gripper_DynamicCompliance(g);
+        if (latched)
+        {
+            /* Keep the reading with the recorded trace of this contact (read back by tools/contact_dump.py). */
+            const motor_t *m = g->motor;
+            ContactTrace_Result(m->latch_rise_valid, m->latch_rise_travel_rad, m->latch_rise_delta0,
+                                m->latch_rise_delta1, g->status.compliance.measured_compliance,
+                                g->status.compliance.relative_compliance, (uint8_t) g->status.object_class);
+        }
     }
     Gripper_Enter(g, GRIPPER_CONTACT, "contact");
 }

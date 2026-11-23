@@ -5,7 +5,13 @@
   python tools/trace_dump.py build/ra6t3_sfmini -n 256 --csv trace.csv
 
 The buffer holds the last 256 samples (12.8 ms at 20 kHz) taken while the outputs were enabled and freezes when
-the stage is switched off, so after a fault it shows the run-up to the trip. Columns: ADC volts per phase, the
+the stage is switched off, so after a fault it shows the run-up to the trip. To catch a sense glitch instead:
+
+  python tools/trace_dump.py build/ra6t3_sfmini --glitch-trigger on     freeze 96 samples after the next glitch
+  python tools/trace_dump.py build/ra6t3_sfmini --around-glitch         look at it
+  python tools/trace_dump.py build/ra6t3_sfmini --glitch-trigger off    back to normal (also after a reset)
+
+A buffer frozen by the trigger starts running again at the next enable. Columns: ADC volts per phase, the
 same as amps relative to --zero volts at --gain V/A, and the commanded duty per phase.
 """
 import argparse
@@ -65,6 +71,23 @@ def read_memory(args, address, length):
     return data
 
 
+def write_byte(args, address, value):
+    with tempfile.NamedTemporaryFile("w", suffix=".jlink", delete=False) as script:
+        script.write("connect\nw1 0x%X 0x%02X\nqc\n" % (address, value))
+        script_path = script.name
+    try:
+        done = subprocess.run([find_jlink(args.jlink), "-USB", args.serial, "-device", args.device, "-if", "SWD",
+                               "-speed", "4000", "-autoconnect", "1", "-ExitOnError", "1", "-NoGui", "1",
+                               "-CommandFile", script_path], capture_output=True, text=True)
+        if done.returncode != 0:
+            sys.exit("J-Link could not write to the target:\n" + done.stdout[-400:])
+    finally:
+        try:
+            os.remove(script_path)
+        except OSError:
+            pass
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("build", help="build directory (for adaptivegrip.elf) of the firmware that is running")
@@ -74,12 +97,19 @@ def main():
     ap.add_argument("--period", type=int, default=2500, help="PWM period in timer counts")
     ap.add_argument("--csv", help="also write every sample to this file")
     ap.add_argument("--around-glitch", action="store_true", help="print from 12 samples before the first glitch sample")
+    ap.add_argument("--glitch-trigger", choices=["on", "off"],
+                    help="set whether the buffer freezes after the next glitch sample, then exit")
     ap.add_argument("--serial", default=DEFAULT_SERIAL)
     ap.add_argument("--device", default=DEFAULT_DEVICE)
     ap.add_argument("--jlink")
     args = ap.parse_args()
 
     elf = os.path.join(args.build, "adaptivegrip.elf")
+    if args.glitch_trigger:
+        address = symbols(elf, ["g_trace_glitch_trigger"])["g_trace_glitch_trigger"]
+        write_byte(args, address, 1 if args.glitch_trigger == "on" else 0)
+        print("glitch trigger %s" % args.glitch_trigger)
+        return
     sym = symbols(elf, ["g_trace", "g_trace_count", "g_trace_glitches"])
     count = struct.unpack("<I", read_memory(args, sym["g_trace_count"], 4))[0]
     blob = read_memory(args, sym["g_trace"], TRACE_LEN * SAMPLE_BYTES)

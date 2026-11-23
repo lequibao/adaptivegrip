@@ -67,6 +67,7 @@ static void Config_CommonDefaults(ag_config_t *cfg)
     cfg->mechanics.finger_max_angle_rad        = 1.2f;   /* ~69 degrees of finger travel; adjust to the mechanism. */
     cfg->mechanics.backdrivable                = true;
     cfg->mechanics.geometry_verified           = false;
+    cfg->mechanics.jaw_m_per_rad               = 0.0f;   /* pivoting finger unless Config_SetScrewJaw() says otherwise */
 
     /* ---------------------------------------------------------------- rates (brief section 20) */
     cfg->rates.pwm_frequency_hz     = 20000u;
@@ -227,6 +228,10 @@ void Config_LoadDefaults(ag_config_t *cfg, ag_motor_type_t motor_type)
         cfg->motor.phase_resistance_ohm   = 3.9f;
         cfg->motor.phase_inductance_h     = 1.08e-3f;
         cfg->motor.phase_inductance_q_h   = 1.08e-3f;
+        /* Those two are measurements, so they count as measured from power-up (user decision 2026-11-22).
+         * Otherwise a board started from its button alone, with no `ident`, stays under the 0.3 A cap for
+         * unknown motors and holds every object at 0.3 A whatever its class. `ident` still replaces them. */
+        cfg->motor.rl_measured            = true;
         cfg->motor.kt_nm_per_a            = 0.0368f;
         cfg->motor.pole_pairs             = 7u;
         cfg->motor.rated_current_a        = 0.4f;
@@ -235,6 +240,11 @@ void Config_LoadDefaults(ag_config_t *cfg, ag_motor_type_t motor_type)
         cfg->limits.max_phase_current_a   = 1.0f;
         cfg->limits.max_iq_a              = 1.0f;
         cfg->limits.max_rms_current_a     = 0.8f;   /* ceiling for short grips; rated continuous is 0.4 A */
+        /* A grip may be held for ten minutes before the firmware gives up with a fault and releases (the
+         * generic two minutes end a demonstration in mid-sentence; user decision 2026-11-22). The hold currents
+         * are 0.3 to 0.5 A against 0.4 A rated continuous and 1 A maximum. On a screw, which holds by itself,
+         * cutting the current after a few seconds would be the better answer. */
+        cfg->limits.max_grip_time_s       = 600.0f;
         cfg->current_sense.max_phase_current_a = 1.0f;
 
         cfg->grip.approach_speed_rad_s    = 20.0f;
@@ -263,7 +273,48 @@ void Config_LoadDefaults(ag_config_t *cfg, ag_motor_type_t motor_type)
 #endif
     }
 
+    /* The mechanism, when the build names it (parameters are not stored, so a board that has to work from its
+     * button alone after power-up needs them compiled in). AG_CFG_MECH_RATIO: plain motor-to-finger ratio, also
+     * used as a "virtual reduction" on a bare motor. AG_CFG_SCREW_LEAD_MM + AG_CFG_JAW_TRAVEL_MM: a jaw on a
+     * screw (millimetres of jaw travel per turn, and the travel from fully open to fully closed). */
+#ifdef AG_CFG_MECH_RATIO
+    cfg->mechanics.motor_to_finger_ratio = (float) (AG_CFG_MECH_RATIO);
+#endif
+#if defined(AG_CFG_SCREW_LEAD_MM) && defined(AG_CFG_JAW_TRAVEL_MM)
+#ifndef AG_CFG_SCREW_EFFICIENCY
+#define AG_CFG_SCREW_EFFICIENCY 0.0f
+#endif
+    Config_SetScrewJaw(cfg, (float) (AG_CFG_SCREW_LEAD_MM) * 1.0e-3f, (float) (AG_CFG_JAW_TRAVEL_MM) * 1.0e-3f,
+                       (float) (AG_CFG_SCREW_EFFICIENCY));
+#endif
+
     Config_Derive(cfg);
+}
+
+void Config_SetScrewJaw(ag_config_t *cfg, float lead_m, float travel_m, float efficiency)
+{
+    ag_mechanics_cfg_t *mc = &cfg->mechanics;
+    float span = mc->finger_max_angle_rad;           /* closing travel in finger units, from the open stop at 0 */
+    if ((lead_m <= 0.0f) || (travel_m <= 0.0f) || (span <= 0.0f))
+    {
+        return;
+    }
+    /* The gripper thinks in a finger angle: motor angle / ratio, force = torque * ratio * efficiency / radius.
+     * A screw fits that exactly when the full jaw travel is mapped onto the full finger range:
+     *   jaw position = finger angle * (travel / range)          the "radius" is travel / range
+     *   motor angle  = jaw position * 2 pi / lead               so ratio = 2 pi * radius / lead
+     *   jaw force    = torque * ratio * eff / radius = torque * 2 pi * eff / lead
+     * Every setting given in finger radians (open position, range, limits) keeps its meaning as a fraction of
+     * the travel. */
+    float jaw_per_rad = travel_m / span;
+    mc->motor_to_finger_ratio      = AG_TWO_PI * jaw_per_rad / lead_m;
+    mc->finger_length_m            = jaw_per_rad;
+    mc->effective_contact_radius_m = jaw_per_rad;
+    mc->jaw_m_per_rad              = jaw_per_rad;
+    if (efficiency > 0.0f)
+    {
+        mc->transmission_efficiency = AG_Clamp(efficiency, 0.05f, 1.0f);
+    }
 }
 
 float Config_ShuntCurrentLimitA(const ag_current_sense_cfg_t *cs)

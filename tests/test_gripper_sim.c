@@ -181,8 +181,17 @@ static float DynamicModeTest(float object_k, ag_object_class_t expected_class)
     g_app.cfg.grip.compliance_rigid_threshold = 0.12f;
     g_app.cfg.grip.compliance_soft_threshold  = 0.15f;
 
+    CHECK(!g_app.ref.zeroed);
     Cmd("enable");
     CHECK(RunUntilState(GRIPPER_OPEN, 2000) == GRIPPER_OPEN);
+    /* Enabling zeroes the reference encoder once the aligned rotor is at rest, so its load angle is there
+     * without a console. */
+    HostHal_RunMs(5); App_Step(); Drain();
+    CHECK(g_app.ref.present);
+    CHECK(!g_app.ref.zeroed);                       /* not at the instant of the transition */
+    for (int k = 0; k < 120 && !g_app.ref.zeroed; k++) { HostHal_RunMs(5); App_Step(); Drain(); }
+    CHECK(g_app.ref.zeroed);
+    CHECK(fabsf(g_app.ref.enc_vel_rad_s) < 0.05f);
     Cmd("home");
     CHECK(RunUntilState(GRIPPER_HOMING, 50) == GRIPPER_HOMING);
     CHECK(RunUntilState(GRIPPER_OPEN, 4000) == GRIPPER_OPEN);
@@ -241,10 +250,34 @@ static float DynamicModeTest(float object_k, ag_object_class_t expected_class)
         const ctrace_sample_t *at     = &slot->s[slot->latch_index];
         CHECK((int16_t) (uint16_t) (at->enc_raw - oldest->enc_raw) != 0);
         CHECK((int16_t) (uint16_t) (at->field_mrad - oldest->field_mrad) > 0);
+        /* The firmware's own reading of this contact stays with its trace, so it can be read back afterwards
+         * without a console recording; the homing stop before it carries none. */
+        CHECK_MSG(slot->result == (CTRACE_R_REPORTED | CTRACE_R_RISE_VALID), "result=0x%x", (unsigned) slot->result);
+        CHECK(slot->object_class == (uint8_t) expected_class);
+        CHECK_NEAR(slot->object_rad_per_a, gs->compliance.relative_compliance, 1e-6);
+        CHECK_NEAR(slot->raw_rad_per_a, gs->compliance.measured_compliance, 1e-6);
+        CHECK_NEAR(slot->travel_rad, g_app.motor.latch_rise_travel_rad, 1e-6);
+        CHECK(slot->delta1_rad > slot->delta0_rad);
+        CHECK(g_contact_trace.slot[0].result == 0u);
     }
     CHECK(fabsf(s_sim.omega_m) < 0.3f);
     CHECK_NEAR(gs->hold_current_a, Adaptive_HoldCurrent(&g_app.cfg, gs->object_class), 1e-3);
     CHECK_MSG(Fault_Get() == 0u, "faults=0x%lx", (unsigned long) Fault_Get());
+
+    /* Changing the hold current in this mode only changes the current: the gripper stays in HOLD and the field
+     * stays where it stopped (it used to start the re-load phases, which this mode exists to avoid). */
+    float field_before = g_app.gripper.ms.mech_angle_cmd_rad;
+    Cmd("set_current 0.6");
+    bool left_hold = false;
+    for (int k = 0; k < 200; k++)
+    {
+        HostHal_RunMs(5); App_Step(); Drain();
+        if (g_app.gripper.state != GRIPPER_HOLD) { left_hold = true; }
+    }
+    CHECK(!left_hold);
+    CHECK_NEAR(gs->hold_current_a, 0.6f, 1e-3);
+    CHECK_NEAR(Gripper_MotorState(&g_app.gripper)->i_dq.x, 0.6f, 0.06);
+    CHECK_NEAR(g_app.gripper.ms.mech_angle_cmd_rad, field_before, 1e-5);
 
     Cmd("release");
     CHECK(RunUntilState(GRIPPER_OPEN, 4000) == GRIPPER_OPEN);
@@ -317,8 +350,33 @@ static void ButtonTest(void)
     CHECK(Fault_Get() == 0u);
 }
 
+/* The microsecond clock wraps every 71.6 minutes. The application's millisecond time must run on through it:
+ * time stamps keep rising and telemetry keeps its 20 Hz rhythm (it used to restart from zero). */
+static void ClockWrapTest(void)
+{
+    SetupApp(60.0f, false);
+    HostHal_SetTimeUs(0xFFFFFFFFu - 50000u);            /* 50 ms before the wrap */
+    HostHal_RunMs(5); App_Step(); Drain();
+    uint32_t before = g_app.time_ms;
+    CHECK_MSG(before >= 4294900u, "time_ms=%lu", (unsigned long) before);
+    HostHal_ReadTx(s_tx, sizeof(s_tx));
+    size_t lines = 0u;
+    for (int k = 0; k < 40; k++)
+    {
+        HostHal_RunMs(5); App_Step();
+        size_t n = HostHal_ReadTx(s_tx, sizeof(s_tx) - 1u);
+        for (size_t i = 0; i < n; i++) { if (s_tx[i] == '\n') { lines++; } }
+    }
+    CHECK(AG_HAL_TimeUs() < 1000000u);                  /* the clock did wrap */
+    uint32_t elapsed = g_app.time_ms - before;
+    CHECK_MSG((elapsed >= 199u) && (elapsed <= 201u), "elapsed %lu ms over 200 ms", (unsigned long) elapsed);
+    CHECK_MSG((lines >= 3u) && (lines <= 6u), "%lu telemetry lines in 200 ms", (unsigned long) lines);
+}
+
 void Test_GripperSim(void)
 {
+    TEST_SUITE("gripper_sim: clock wrap");
+    ClockWrapTest();
     TEST_SUITE("gripper_sim: one-button operation");
     ButtonTest();
     TEST_SUITE("gripper_sim: hold after contact, object judged during the approach");
@@ -368,4 +426,22 @@ void Test_GripperSim(void)
     CHECK(strncmp(tx, "ok", 2) == 0);
     CHECK_NEAR(g_app.cfg.motor.kt_nm_per_a, 0.2f, 1e-6);
     CHECK_NEAR(g_app.cfg.motor.flux_linkage_wb, 0.2f / 50.0f, 1e-6);
+
+    /* A jaw on a screw, described on the console: 1.25 mm per turn, 30 mm of travel. This set-up has a finger
+     * range of 1.5 rad, so 20 mm of jaw per finger radian and a ratio of 2 pi * 20 / 1.25 = 100.53. */
+    Cmd("vise");
+    memset(tx, 0, sizeof(tx)); HostHal_ReadTx(tx, sizeof(tx) - 1u);
+    CHECK_MSG(strncmp(tx, "ok vise not set", 15) == 0, "tx=%.80s", tx);
+    Cmd("vise 1.25 30 0.3");
+    memset(tx, 0, sizeof(tx)); HostHal_ReadTx(tx, sizeof(tx) - 1u);
+    CHECK_MSG(strncmp(tx, "ok vise ratio=100.53 travel_mm=30.00 mm_per_motor_rev=1.250 efficiency=0.30", 75) == 0, "tx=%.160s", tx);
+    CHECK_NEAR(g_app.cfg.mechanics.motor_to_finger_ratio, 100.531f, 0.01);
+    Cmd("status");
+    memset(tx, 0, sizeof(tx)); HostHal_ReadTx(tx, sizeof(tx) - 1u);
+    CHECK_MSG(strstr(tx, " jaw_mm=") != NULL, "tx=%.400s", tx);
+    CHECK_MSG(tx[strlen(tx) - 1u] == '\n', "status line cut short (%u chars)", (unsigned) strlen(tx));
+    Cmd("vise 0 30");
+    memset(tx, 0, sizeof(tx)); HostHal_ReadTx(tx, sizeof(tx) - 1u);
+    CHECK(strncmp(tx, "err", 3) == 0);
+    CHECK_NEAR(g_app.cfg.mechanics.motor_to_finger_ratio, 100.531f, 0.01);   /* a bad line changes nothing */
 }

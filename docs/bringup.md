@@ -101,6 +101,9 @@ address that acknowledges with the wires as intended and swapped, and finally se
 for the sensor. Lines that change level when the rotor moves are not an I2C bus but A/B outputs: use the
 quadrature option.
 
+The firmware zeroes the encoder by itself each time the stage is enabled; `enc zero` is only needed to do it
+again by hand.
+
 Reference figures from 2026-11-22 (0.25 A): at 6.3 rad/s the load-angle estimate is not valid. At 19 rad/s,
 free rotor: true load angle -0.13 rad, estimate -0.19 rad; rotor braked by hand: true -0.69 rad, estimate
 -0.70 rad, and the homing move stops by itself 0.4 s after the braking starts.
@@ -111,10 +114,15 @@ The 2804 profile stops on contact, holds, and judges the object from the load ri
 (engineering log, 2026-11-22). Without a mechanism, a virtual reduction makes the closing move long enough:
 
 1. `enable`, `ident`, `set ratio 150` (1.2 rad of finger = 180 rad at the motor, about 9 s at 20 rad/s).
+   A build configured with `-DAG_MECH_RATIO=150` has the ratio from power-up, so the button alone is enough
+   (the bench build directory is configured that way). Without `ident` the profile's R and L are used; they
+   count as measured, so the hold currents by class apply from a cold start.
 2. `close` with nothing in the way: APPROACH, then HOLD with "closed: no object detected". `release` returns.
 3. `close` and grab the rotor after a couple of seconds: APPROACH, CONTACT, HOLD. `status` shows `object=` and
    `compliance=` (motor rad per amp; small = stiff). `release` to open.
-4. `set approach_i <A>` changes how hard it presses before stopping; `set_current <A>` sets the hold current.
+4. `set approach_i <A>` changes how hard it presses before stopping; `set_current <A>` sets the hold current
+   (during a hold it changes the current and nothing else). Measured in free air: nine minutes at 0.5 A warm
+   the winding by 13 to 18 K; keep 0.8 A to seconds.
 
 The user button S1 does the same without a console: one press enables, the next closes, the next releases
 (and a press in FAULT clears the fault). With a recording running (`python tools/rtt_console.py --log run.csv`)
@@ -122,9 +130,40 @@ every state change adds a line starting with `#`, and the CONTACT line carries t
 
 After a grab, `python tools/contact_dump.py build/ra6t3_sfmini --rows` shows the 100 ms around the stop at
 2.5 kHz: rotor speed from the encoder, the estimate and the true load angle, the reflex counter. The board
-keeps the first four contacts after `ctrace clear`. Reference traces: `docs/data/2026-11-22-hand-grabs/`.
+keeps the first four contacts after `ctrace clear`, each with the firmware's own reading (field travel,
+compliance, class), so a grab made without a recording is not lost; `--csv prefix` also writes
+`prefix_readings.csv`. Reference traces: `docs/data/2026-11-22-hand-grabs/`.
 
-Restore `set ratio 1` afterwards (parameters are not stored; a reset also restores them).
+Parameters set on the console are not stored; a reset restores the compiled ones.
+
+For an audience: `python tools/live_display.py`, then open http://127.0.0.1:8765 (add `--log file` to keep
+the stream, `--replay file` to play a recording back). It holds the debug probe, so close `rtt_console.py`
+first; operate the board with S1.
+
+Other tools for this set-up: `python tools/stack_mark.py build/ra6t3_sfmini` (deepest use of the main stack
+since reset: 1752 of 4096 bytes after a close and release, 2026-11-22), `python tools/trace_dump.py
+build/ra6t3_sfmini` (last 12.8 ms of the current loop; it now keeps running through sense glitches, see its help
+for catching one), `python tools/make_grab_figures.py` (results page from contact traces).
+
+### The vise (a jaw on a screw)
+
+The gripper thinks in a finger angle. A screw fits that model exactly when the jaw travel is mapped onto the
+finger range (1.2 rad): the firmware then needs two numbers, the jaw travel per motor turn and the travel from
+fully open to fully closed.
+
+- Try it: `vise <lead_mm> <travel_mm> [efficiency]`, for example `vise 1.25 30 0.3` for an M8 screw and 30 mm of
+  travel. The reply gives the resulting ratio, the jaw force per amp and the closing speed; `vise` alone
+  reports the current setting, and `status` then shows `jaw_mm=`. Only while disabled or open.
+- Keep it: configure the build with `-DAG_SCREW_LEAD_MM=1.25 -DAG_JAW_TRAVEL_MM=30` (and
+  `-DAG_SCREW_EFFICIENCY=0.3` if known) instead of `-DAG_MECH_RATIO`.
+- `set closing_dir -1` if `close` opens the jaw.
+- Start with the jaw open: `close` travels at most the configured travel from where it starts, `release`
+  returns to the start. `home` drives against the open end stop first and then knows the position.
+- The class limits (`soft_thr`, `rigid_thr`, motor rad per amp) were set on a bare rotor and have to be set
+  again here: grip a hard block and something soft a few times each and put the limits between the readings.
+- A screw holds by itself. The 2804 profile allows a grip to be held for ten minutes before it releases with
+  a fault; the motor is rated 0.4 A continuous and the rigid hold is 0.5 A, so on the vise the better answer
+  is to cut the current once the screw holds.
 
 ## 2. Current sensing (Phase 2) — motor disconnected
 

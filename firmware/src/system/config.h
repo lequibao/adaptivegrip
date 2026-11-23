@@ -68,6 +68,8 @@ typedef struct
     float finger_max_angle_rad;      /**< Most closed allowed angle (fixed pad). */
     bool  backdrivable;              /**< False for worm/lead-screw stages: force is held without current. */
     bool  geometry_verified;         /**< True once ratio and lever arm were measured on the real mechanism. */
+    float jaw_m_per_rad;             /**< Screw-driven jaw (Config_SetScrewJaw): jaw travel per radian of "finger
+                                          angle". 0 for a pivoting finger. */
 } ag_mechanics_cfg_t;
 
 /** Loop rates (brief section 20). The current loop runs on the ADC-complete ISR, every N PWM periods. */
@@ -216,6 +218,14 @@ uint32_t Config_Validate(const ag_config_t *cfg, uint32_t *unknowns);
 
 /** Maximum continuous current the shunt can carry at the configured derating: sqrt(P*derate/R). */
 float    Config_ShuntCurrentLimitA(const ag_current_sense_cfg_t *cs);
+
+/**
+ * Describe a jaw driven by a screw: @p lead_m of jaw travel per motor turn, @p travel_m from fully open to fully
+ * closed, @p efficiency of the screw (0 keeps the current value). Sets the ratio and the lever arm so that the
+ * whole finger range maps onto the jaw travel; positions and limits in finger radians keep their meaning as
+ * fractions of the travel. Call Config_Derive() afterwards.
+ */
+void     Config_SetScrewJaw(ag_config_t *cfg, float lead_m, float travel_m, float efficiency);
 
 /** Human readable name helpers (telemetry, command responses). */
 const char *Config_MotorTypeName(ag_motor_type_t t);

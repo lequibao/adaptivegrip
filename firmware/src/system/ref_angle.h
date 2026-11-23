@@ -33,8 +33,12 @@ typedef struct
     bool     present;          /**< Last read succeeded. */
     bool     started;          /**< At least one reading taken (unwrapping has a reference). */
     bool     zeroed;           /**< RefAngle_Zero() captured the no-load alignment. */
-    bool     dir_known;        /**< Counting direction detected since the last zero. */
+    bool     dir_known;        /**< Counting direction detected (kept across a zero: it is a property of the
+                                    wiring, not of the zero). */
     float    dir;              /**< +1 or -1: encoder direction for positive field rotation. */
+    float    dir_evidence;     /**< Sum of (field step x shaft step) over trusted polls: its sign is the direction. */
+    float    dir_norm;         /**< Sum of (field step)^2 over the same polls. */
+    float    dir_travel;       /**< Field travel over the same polls, electrical rad. */
     float    raw_rad;          /**< Last reading, 0..2pi. */
     float    enc_rad;          /**< Unwrapped shaft angle since the first reading. */
     float    enc_vel_rad_s;    /**< Filtered shaft speed. */

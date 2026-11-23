@@ -1,5 +1,6 @@
 #include "ag_test.h"
 #include "system/config.h"
+#include "gripper/load_estimator.h"
 
 void Test_Config(void)
 {
@@ -43,6 +44,26 @@ void Test_Config(void)
     /* invalid: approach current above the limit */
     b.grip.approach_current_a = 10.0f;
     CHECK((Config_Validate(&b, &unknowns) & AG_FAULT_CONFIG) != 0u);
+
+    /* A jaw on a screw: 1.25 mm per motor turn, 30 mm from open to closed, mapped onto the 1.2 rad finger range. */
+    ag_config_t v;
+    Config_LoadDefaults(&v, AG_MOTOR_TYPE_BLDC);
+    v.motor.kt_nm_per_a = 0.0368f;
+    float ratio_before = v.mechanics.motor_to_finger_ratio;
+    Config_SetScrewJaw(&v, 0.0f, 30.0e-3f, 0.3f);            /* nonsense is ignored */
+    CHECK(v.mechanics.motor_to_finger_ratio == ratio_before);
+    CHECK(v.mechanics.jaw_m_per_rad == 0.0f);
+    Config_SetScrewJaw(&v, 1.25e-3f, 30.0e-3f, 0.3f);
+    Config_Derive(&v);
+    CHECK(Config_Validate(&v, &unknowns) == 0u);
+    CHECK_NEAR(v.mechanics.jaw_m_per_rad, 30.0e-3f / v.mechanics.finger_max_angle_rad, 1e-7);
+    /* one motor turn moves the jaw by the lead; the whole travel is 24 turns */
+    CHECK_NEAR(6.2831853f / v.mechanics.motor_to_finger_ratio * v.mechanics.jaw_m_per_rad, 1.25e-3f, 1e-7);
+    CHECK_NEAR(v.mechanics.finger_max_angle_rad * v.mechanics.motor_to_finger_ratio / 6.2831853f, 24.0f, 1e-3);
+    /* and the gripper's own force model gives the screw equation: torque = F * lead / (2 pi * efficiency) */
+    v.motor.params_verified = true;
+    v.mechanics.geometry_verified = true;
+    CHECK_NEAR(LoadEstimator_TorqueForForce(&v, 10.0f), 10.0f * 1.25e-3f / (6.2831853f * 0.3f), 1e-6);
 
     /* rl_measured clears the R/L unknown */
     cfg.motor.rl_measured = true;

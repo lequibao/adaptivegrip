@@ -5,10 +5,18 @@
 #include "system/ref_angle.h"
 #include "hal/ag_hal.h"
 
-/* Movement needed after a zero before the counting direction is trusted: one electrical turn of field and a
- * shaft movement well above the sensor noise. */
-#define REF_DIR_MIN_FIELD_E_RAD  AG_TWO_PI
-#define REF_DIR_MIN_ENC_RAD      0.10f
+/* Counting direction of the encoder relative to the field. It used to be decided once, at the first moment the
+ * unwrapped field angle and the shaft angle had both moved far enough from the zero, from the signs of those two
+ * totals. On the bench (2026-11-22) that came out wrong once and stayed wrong for the whole run, turning the
+ * true load angle into a sawtooth; the cause was not found, but a single decision taken from accumulated totals
+ * is wrong whenever either total carries an offset. Now the evidence is the product of the two steps of each
+ * poll, gathered only over polls that are close enough together for the field step to be unambiguous, judged
+ * over one electrical turn of travel, and it keeps being judged, so a wrong start corrects itself. A rotor that
+ * follows the field gives evidence x pole pairs / norm = +/-1; a stalled rotor gives 0 and decides nothing. */
+#define REF_DIR_TRAVEL_E_RAD     AG_TWO_PI
+#define REF_DIR_MIN_CORRELATION  0.3f
+#define REF_DIR_MAX_STEP_S       0.015f
+#define REF_DIR_MAX_FIELD_STEP   2.5f
 
 void RefAngle_Init(ref_angle_t *r, const ag_config_t *cfg)
 {
@@ -18,6 +26,9 @@ void RefAngle_Init(ref_angle_t *r, const ag_config_t *cfg)
     r->zeroed    = false;
     r->dir_known = false;
     r->dir       = 1.0f;
+    r->dir_evidence = 0.0f;
+    r->dir_norm     = 0.0f;
+    r->dir_travel   = 0.0f;
     r->raw_rad   = 0.0f;
     r->enc_rad   = 0.0f;
     r->enc_vel_rad_s = 0.0f;
@@ -40,12 +51,6 @@ static void RefAngle_UpdateDelta(ref_angle_t *r)
     }
     float field_e = r->field_e_rad - r->field_zero_e_rad;
     float enc     = r->enc_rad - r->enc_zero_rad;
-
-    if (!r->dir_known && (AG_Abs(field_e) >= REF_DIR_MIN_FIELD_E_RAD) && (AG_Abs(enc) >= REF_DIR_MIN_ENC_RAD))
-    {
-        r->dir       = ((field_e * enc) >= 0.0f) ? 1.0f : -1.0f;
-        r->dir_known = true;
-    }
     float rotor_e = r->dir * (float) r->cfg->motor.pole_pairs * enc;
     r->delta_true_rad = AG_WrapPi(field_e - rotor_e);
 }
@@ -88,6 +93,25 @@ void RefAngle_Poll(ref_angle_t *r, float field_angle_e, uint32_t now_us)
 
     float dt = (float) (uint32_t) (now_us - r->last_us) * 1.0e-6f;
     r->last_us = now_us;
+    if (r->present && (dt > 1.0e-4f) && (dt < REF_DIR_MAX_STEP_S) && (AG_Abs(d_field) < REF_DIR_MAX_FIELD_STEP))
+    {
+        r->dir_evidence += d_field * d_enc;
+        r->dir_norm     += d_field * d_field;
+        r->dir_travel   += AG_Abs(d_field);
+        if (r->dir_travel >= REF_DIR_TRAVEL_E_RAD)
+        {
+            float correlation = r->dir_evidence * (float) r->cfg->motor.pole_pairs / AG_Max(r->dir_norm, 1.0e-6f);
+            if (AG_Abs(correlation) >= REF_DIR_MIN_CORRELATION)
+            {
+                r->dir       = (correlation >= 0.0f) ? 1.0f : -1.0f;
+                r->dir_known = true;
+            }
+            /* Keep half as memory, so the next verdict comes after half a turn more and old evidence fades. */
+            r->dir_evidence *= 0.5f;
+            r->dir_norm     *= 0.5f;
+            r->dir_travel   *= 0.5f;
+        }
+    }
     if (r->present && (dt > 1.0e-4f) && (dt < 0.2f))
     {
         /* First-order filter with the actual sample interval. */
@@ -109,7 +133,6 @@ bool RefAngle_Zero(ref_angle_t *r)
     r->enc_zero_rad     = r->enc_rad;
     r->field_zero_e_rad = r->field_e_rad;
     r->zeroed    = true;
-    r->dir_known = false;
     r->delta_true_rad = 0.0f;
     return true;
 }

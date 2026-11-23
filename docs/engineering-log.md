@@ -438,6 +438,80 @@ firmware's reading of the firm grab was lost: it only goes out as a console line
 `status` keeps the last contact only. Rebuilt from the trace it is about 1 rad/A (rigid range). In that firm
 grab the rotor had slowed to half speed 16 ms before the latch and was back at 22 rad/s when the field stopped.
 
+*Work that does not need the mechanism (while the vise is printed).*
+- The firmware's reading of a contact (rise valid, field travel, load angle at start and end, raw and object
+  compliance, class) is kept in the contact trace slot (layout "CTR2"); `contact_dump.py` prints it and writes
+  `prefix_readings.csv`. Checked on the board with a forced contact in free air: the stored reading equals the
+  console line. Doing this exposed an old slip in `Gripper_EnterContact`: it asked the motor whether the fast
+  loop had latched only after disarming the reflex, which clears that flag, so the latch-instant seed for the
+  standstill tracker was never used (the generic path fell back to the current estimate). The flag is read
+  first now; the full-cycle simulations pass unchanged.
+- Millisecond time no longer restarts when the microsecond clock wraps (71.6 min): the application counts
+  milliseconds from differences. Simulated across the wrap; not run for 72 minutes on the board.
+- The current-loop black box no longer freezes on the first sense glitch; glitches are still counted and the
+  freeze-on-glitch is a switch (`trace_dump.py --glitch-trigger on|off`). On the board: 182 glitch samples in
+  114 s with the buffer still running.
+- Mechanism in the build: `AG_MECH_RATIO` (the bench build has 150, so the virtual reduction no longer needs the
+  console) and a jaw on a screw (`AG_SCREW_LEAD_MM`, `AG_JAW_TRAVEL_MM`, `AG_SCREW_EFFICIENCY`,
+  `Config_SetScrewJaw`, console `vise`, `jaw_mm=` in `status`). The screw maps onto the finger model without
+  changing the gripper: radius = travel / finger range, ratio = 2 pi * radius / lead. The console now takes
+  four words per line (it silently dropped the fourth), and the reply buffer grew to 480 characters because
+  `status` was within a few characters of being cut.
+- Cold start from the button path [bench]: reset, `enable`, `close` with no `ident` and no `set`: 9.3 s of
+  approach, "closed: no object detected", release, no faults. Main stack peak 1752 of 4096 bytes with the motor
+  running (`tools/stack_mark.py`).
+- The reference encoder is zeroed automatically when the stage is enabled (the alignment has just pulled the
+  rotor onto the field), so `delta_true` and `enc_ok=2` are there after every reset without `enc zero`. On the
+  board, cold start, free air at 20 rad/s and 0.3 A, 160 telemetry samples each way: estimate minus encoder
+  +0.08 rad (spread 0.10) closing, +0.02 rad (spread 0.08) opening. Both read near zero, as a free rotor should.
+- Two limits of the 2804 profile changed for a demonstration run from the button, on the user's decision:
+  the profile's R and L count as measured (they are the `ident` values of this bench), which lifts the 0.3 A
+  cap for unknown motors so the hold currents by class (0.3 / 0.4 / 0.5 A) apply from a cold start; and a grip
+  may be held for 600 s instead of 120 s before the firmware faults and releases. On the board after a reset
+  and `enable` alone: `cap=1.000`.
+- Current limits of this motor, checked against the maker's table (DFRobot FIT1034): rated 0.4 A, maximum 1 A,
+  12 W, about 0.03 Nm, 0 to 60 degC; the table does not say whether the currents are supply or phase, RMS or
+  peak. The firmware's current is the amplitude of the phase-current vector, i.e. the peak of each line
+  current, and it treats both figures that way, the cautious reading (Kt x 0.8 A = 0.03 Nm fits it). What can
+  flow: normal operation commands 0.3 to 0.5 A; `set_current` accepts up to 0.8 A; the clamp and the
+  over-current trip are both at 1.0 A; more than 0.8 A for 5 s is a fault. Nothing else in the chain is the
+  limit: 12 V across the 3.9 ohm the controller sees would give about 1.8 A, the DRV8316 is rated 8 A peak.
+  Heat in motor and driver is 1.5 x I^2 x R: 0.9 W at 0.4 A, 1.5 W at 0.5 A, 3.7 W at 0.8 A, 5.9 W at 1 A
+  with the 3.9 ohm (0.55 / 0.86 / 2.2 / 3.5 W with the table's 2.3 ohm for the winding alone).
+  Gap: nothing limits the time above the rated 0.4 A except the grip limit, which is now ten minutes; a rigid
+  hold at 0.5 A is 1.6 times the rated heat, and 0.8 A by `set_current` is four times it. Not measured yet.
+- Live display for the presentation, `tools/live_display.py`: a local page (no network needed) fed from the
+  console stream through the debug probe, or from a recorded log (`--replay`). It shows the state in plain
+  words, the verdict of the last grab on a scale against the class limits, the load-angle estimate with the
+  stop limit and, when the encoder is zeroed, the encoder's load angle, plus current, supply, faults and the
+  last grabs. It sends nothing but `telemetry on`. Tried against the board through a free-air close: state
+  changes, read-outs and both curves live. The probe is exclusive: it cannot run next to `rtt_console.py`.
+  Not yet seen live: a real contact with its verdict (replay only), and the page on a projector.
+- That live run showed the encoder's load angle as a sawtooth for a whole move: the counting direction had
+  been decided the wrong way round (`dir=+1`; it is -1 on this bench) and was never revised. Four attempts to
+  reproduce it on the board failed, so the trigger is unknown. The old rule decided once, from the signs of the
+  accumulated field and shaft angles since the zero; any offset in either total (two turns of field, in the
+  simulation) reverses it. New rule: the sum of field step x shaft step over polls less than 15 ms apart,
+  judged per electrical turn of travel against the value a synchronous rotor gives, re-judged continuously and
+  kept across a zero. Also, the automatic zero now waits until the shaft has been at rest for 0.3 s after the
+  enable instead of firing at the transition. After the change, on the board: display attached in the middle
+  of a close, encoder curve on the estimate, "NO OBJECT" for a close that touches nothing (the display used
+  to call that a contact without a reading).
+- Winding temperature during a long hold [bench], `tools/thermal_hold.py`, data and method in
+  `docs/data/2026-11-22-thermal-hold/`. Nine minutes at 0.5 A, bare motor, free air: the winding resistance
+  rose by 0.19 ohm by the applied voltage and 0.28 ohm by `ident`, that is +13 to +18 K, with a time constant
+  of about 6.5 minutes and +17 to +25 K at steady state. Scaled with the square of the current: about +45 to
+  +65 K at 0.8 A, +70 to +100 K at 1 A. So the 0.3 to 0.5 A holds are harmless for ten minutes and longer;
+  0.8 A is for seconds, not minutes. One run, room temperature not measured, motor not yet in its mount.
+- The same measurement settles what the 3.9 ohm is: applied voltage against current at standstill is a
+  straight line, V = 0.036 V + 3.93 ohm x I. The fixed error is 36 mV, so it is resistance (winding plus about
+  0.1 ohm of driver), not dead time, and the maker's 2.3 ohm does not describe this motor. `ident` reads
+  0.15 ohm high because it divides by its test current with that offset included.
+- Found by that run: in the stop-and-hold mode a `set_current` during a hold started the re-load phases (the
+  quasi-static loading the mode exists to avoid) instead of just changing the current; the first readings of
+  the run were taken in the middle of it and are void. Now only the current changes and the field stays put.
+414 checks pass.
+
 *Identification failed once, then passed [bench].* One `ident` stopped with "current reads negative for positive
 voltage" and (as designed since this morning) the stage went off and the gripper to FAULT. It had passed five
 times on this set-up and passed again afterwards. The trace buffer had already frozen on an earlier glitch, so
@@ -468,7 +542,6 @@ Earlier notes from the same day, before the parts were named:
 - [ ] Check the wiring against `hardware.md`: IN2/IN3 or CS2/CS3 are crossed (built with `AG_SENSE_SWAP_VW`).
 - [ ] Origin of the single-sample common-mode glitch on the CS inputs (scope on a CS pin; try the ADC without
       sample-and-hold).
-- [ ] Winding resistance with a multimeter, to split the 3.9 ohm seen by `ident` into motor and driver parts.
 - [ ] Back-EMF is too small for load-angle sensing below ~14 rad/s at the motor: gearing, or dead-time /
       resistance compensation in the voltage model.
 - [ ] A start-up self-test that finds the phase order and sign of the sense channels automatically.
@@ -480,18 +553,24 @@ Earlier notes from the same day, before the parts were named:
       principle, or a plain hold after contact. Until then do not trust `object=` / `compliance=`.
 - [ ] Demo mode works on the bare rotor with a hand (4 of 4 labelled grabs classed correctly). Repeat on the
       mechanism with real objects and set the thresholds there.
-- [ ] Two of three earlier grabs gave no rise measurement; cause unknown, watch for it with the contact trace.
+- [ ] Two of three earlier grabs gave no rise measurement; cause unknown, watch for it with the contact trace
+      (the reading is now stored with it). Untested guess: a stop so abrupt that the estimate goes invalid
+      before it passes the 0.4 rad start, leaving only the stall path, which carries no rise. If hard objects
+      on the vise come out as "unknown", that is the case to look at: a stall with no rise at all is itself
+      the mark of a stiff stop.
 - [ ] **[bench]** Not yet seen on hardware: a blocked return move being stopped.
-- [ ] Keep the firmware's own reading (travel, compliance, class) with each contact trace slot, so a grab made
-      without a console recording does not lose it.
-- [ ] The trace buffer freezes on the first glitch after enable and then misses later events: re-arm it.
 - [ ] The software-I2C AS5600 driver has never met a real device; the Z index is unused.
 - [ ] Current resolution with 0.15 V/A is 5.4 mA/count: decide on oversampling once real noise is seen.
 - [ ] L298N stepper path: per-leg shunts on the two sense pins of each chip (4 signals, only 3 PGA inputs) or one
       shunt per bridge read unsigned; saturation-drop compensation in the voltage model; `config.c` stepper
       default topology; the HAL's fixed trough sampling.
-- [ ] **[bench]** Stack high-water mark with the motor running; fault trap with outputs enabled.
-- [ ] `t_ms` wraps after 71.6 min (derive it from the 1 kHz tick instead of the microsecond clock).
+- [ ] **[bench]** Fault trap with outputs enabled.
+- [ ] Repeat the temperature measurement with the motor in its printed mount (`tools/thermal_hold.py`): free
+      air gave +13 to +18 K after nine minutes at 0.5 A. Nothing stops a long hold at 0.8 A by `set_current`
+      (about +45 to +65 K at steady state); on the vise cut the current once the screw holds.
+- [ ] `ident` reads R about 0.15 ohm high (it divides by the test current with the 36 mV offset included): use
+      two current levels.
+- [ ] Vise: screw lead and jaw travel into the build; closing direction; class limits on real objects.
 - [ ] **[bench]** LED1 heartbeat by eye. UART on D0/D1 is untested and no longer needed for bring-up.
 
 - [ ] **[bench]** PGA differential-mode register sequence (`Pga_ConfigureDifferential`) and the offset after

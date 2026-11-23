@@ -37,6 +37,15 @@ option(AG_PWM_3X "BLDC driver takes three PWM signals; leave the low-side PWM pi
 # Motor data set compiled into the defaults. "" = generic placeholders; "2804" = 2804 gimbal motor (7 pole pairs).
 set(AG_MOTOR_PROFILE "" CACHE STRING "Motor profile for the defaults: empty or 2804")
 
+# The mechanism behind the motor. Parameters set on the console are lost at reset, so a board that must work from
+# its button alone after power-up needs them here. Either a plain ratio (also a "virtual reduction" that makes
+# the closing move long enough on a bare motor, e.g. 150), or a jaw on a screw: millimetres of jaw travel per
+# motor turn and the travel from fully open to fully closed. The screw takes precedence over the ratio.
+set(AG_MECH_RATIO "" CACHE STRING "Motor turns per finger turn (empty = 1, direct drive)")
+set(AG_SCREW_LEAD_MM "" CACHE STRING "Screw jaw: jaw travel per motor turn in mm (empty = no screw)")
+set(AG_JAW_TRAVEL_MM "" CACHE STRING "Screw jaw: travel from fully open to fully closed in mm")
+set(AG_SCREW_EFFICIENCY "" CACHE STRING "Screw jaw: efficiency 0..1 (empty = keep the default)")
+
 # Reference shaft encoder for validating the sensorless estimates (never used for control).
 option(AG_ENCODER_AS5600 "Read an AS5600 over I2C on the Arduino SDA/SCL pins (P101/P100) as ground truth" OFF)
 # Incremental A/B encoder on the same two pins (A = P101, B = P100), decoded by GPT5. Value = edge counts per
@@ -118,6 +127,20 @@ if(AG_MOTOR_PROFILE STREQUAL "2804")
     target_compile_definitions(adaptivegrip.elf PRIVATE AG_CFG_MOTOR_PROFILE_2804=1)
 elseif(NOT AG_MOTOR_PROFILE STREQUAL "")
     message(FATAL_ERROR "Unknown AG_MOTOR_PROFILE '${AG_MOTOR_PROFILE}' (known: 2804)")
+endif()
+if(NOT AG_MECH_RATIO STREQUAL "")
+    target_compile_definitions(adaptivegrip.elf PRIVATE AG_CFG_MECH_RATIO=${AG_MECH_RATIO})
+endif()
+if(NOT AG_SCREW_LEAD_MM STREQUAL "")
+    if(AG_JAW_TRAVEL_MM STREQUAL "")
+        message(FATAL_ERROR "AG_SCREW_LEAD_MM needs AG_JAW_TRAVEL_MM as well")
+    endif()
+    target_compile_definitions(adaptivegrip.elf PRIVATE
+        AG_CFG_SCREW_LEAD_MM=${AG_SCREW_LEAD_MM}
+        AG_CFG_JAW_TRAVEL_MM=${AG_JAW_TRAVEL_MM})
+    if(NOT AG_SCREW_EFFICIENCY STREQUAL "")
+        target_compile_definitions(adaptivegrip.elf PRIVATE AG_CFG_SCREW_EFFICIENCY=${AG_SCREW_EFFICIENCY})
+    endif()
 endif()
 
 target_compile_options(adaptivegrip.elf PRIVATE

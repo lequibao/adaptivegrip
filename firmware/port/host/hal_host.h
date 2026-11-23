@@ -16,6 +16,8 @@ extern "C" {
 void HostHal_AttachSim(sim_motor_t *sim);
 /** Reference encoder on the simulated shaft: fitted or not, and its counting direction (+1 / -1). */
 void HostHal_SetRefAngle(bool fitted, float direction);
+/** Set the microsecond clock (to test what happens when it wraps at 2^32). */
+void HostHal_SetTimeUs(uint32_t time_us);
 /** User button level seen by the application. */
 void HostHal_SetButton(bool pressed);
 /** State of a board LED as the application last set it. */

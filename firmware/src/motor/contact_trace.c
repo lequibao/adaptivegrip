@@ -60,6 +60,7 @@ void ContactTrace_Disarm(void)
 void ContactTrace_Latch(uint32_t time_us, float direction)
 {
     contact_trace_t *ct = &g_contact_trace;
+    ct->last_valid = 0u;                 /* a latch that is not recorded must not inherit the previous slot */
     if (ct->state != 1u)
     {
         return;
@@ -68,8 +69,31 @@ void ContactTrace_Latch(uint32_t time_us, float direction)
     slot->t_latch_us  = time_us;
     slot->latch_index = slot->next;
     slot->direction   = (direction < 0.0f) ? -1 : 1;
+    slot->result      = 0u;
+    ct->last_slot     = (uint8_t) ct->used;
+    ct->last_valid    = 1u;
     ct->post          = CTRACE_POST;
     ct->state         = 2u;
+}
+
+void ContactTrace_Result(bool rise_valid, float travel_rad, float delta0_rad, float delta1_rad, float raw_rad_per_a,
+                         float object_rad_per_a, uint8_t object_class)
+{
+    contact_trace_t *ct = &g_contact_trace;
+    if ((ct->last_valid == 0u) || (ct->last_slot >= CTRACE_SLOTS))
+    {
+        return;
+    }
+    /* Header fields only: the control interrupt writes the samples of this slot, never these. */
+    ctrace_slot_t *slot = &ct->slot[ct->last_slot];
+    slot->travel_rad       = travel_rad;
+    slot->delta0_rad       = delta0_rad;
+    slot->delta1_rad       = delta1_rad;
+    slot->raw_rad_per_a    = raw_rad_per_a;
+    slot->object_rad_per_a = object_rad_per_a;
+    slot->object_class     = object_class;
+    slot->result           = (uint8_t) (CTRACE_R_REPORTED | (rise_valid ? CTRACE_R_RISE_VALID : 0u));
+    ct->last_valid         = 0u;
 }
 
 void ContactTrace_Sample(float delta_rad, float ratio, float field_mech_rad, uint16_t enc_raw, uint16_t reflex,

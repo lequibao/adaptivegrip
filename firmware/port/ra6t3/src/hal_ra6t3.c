@@ -43,10 +43,12 @@ static volatile uint32_t s_time_us;   /* advanced by one carrier period in every
 #define AG_STACK_FILL 0xA5A5A5A5u
 
 /* Black box: the last AG_TRACE_LEN current-loop samples taken while the outputs were enabled. It stops
- * advancing when the stage is switched off, so after a trip it holds the run-up to it, and it also stops
- * AG_TRACE_POST samples after the first "impossible" sample (a sense input far below its zero level), so the
- * moments before and after a glitch survive even if nothing trips. Re-armed at every enable. Read over SWD
- * with tools/trace_dump.py; costs 4 KB of RAM and a few cycles per interrupt. */
+ * advancing when the stage is switched off, so after a trip it holds the run-up to it. "Impossible" samples (a
+ * sense input far below its zero level) are counted all the time. To look at one, set g_trace_glitch_trigger
+ * (tools/trace_dump.py --glitch-trigger on): the buffer then also stops AG_TRACE_POST samples after the next
+ * such sample. That trigger is off by default, because the glitch is frequent on the DRV8316 board and a buffer
+ * frozen on it minutes earlier showed nothing of a later trip [bench 2026-11-22]. Re-armed at every enable.
+ * Read over SWD with tools/trace_dump.py; costs 4 KB of RAM and a few cycles per interrupt. */
 #define AG_TRACE_LEN        256u
 #define AG_TRACE_POST       96u
 #define AG_TRACE_LOW_COUNTS 1900u   /* 1.53 V: about 0.85 A below the zero of a 150 mV/A amplifier */
@@ -61,6 +63,7 @@ volatile uint32_t  g_trace_count;                 /* samples written since reset
 volatile uint32_t  g_trace_glitches;              /* samples with a sense input below AG_TRACE_LOW_COUNTS */
 volatile uint16_t  g_trace_post;                  /* samples left before the freeze, 0 = not triggered */
 volatile bool      g_trace_frozen;
+volatile uint8_t   g_trace_glitch_trigger;        /* 1: freeze AG_TRACE_POST samples after the next glitch sample */
 static uint32_t    s_trace_since_enable;          /* the trigger ignores the driver's wake-up (first 100 ms) */
 ag_trace_sample_t  g_trace[AG_TRACE_LEN];
 extern uint32_t __StackLimit;
@@ -208,6 +211,19 @@ void adc0_callback(adc_callback_args_t *p_args)
     frame.raw[3] = 0u;
     (void) R_ADC_Read(&g_adc0_ctrl, ADC_CHANNEL_4, &v); frame.vbus_raw = v;
     (void) R_ADC_Read(&g_adc0_ctrl, ADC_CHANNEL_5, &v); frame.aux_raw  = v;
+    bool trace_glitch = false;
+    if (s_outputs_enabled)
+    {
+        if (s_trace_since_enable < 0xFFFFFFFFu) { s_trace_since_enable++; }
+#if defined(AG_SENSE_EXTERNAL_CSA)
+        if ((s_trace_since_enable > 2000u) &&
+            ((frame.raw[0] < AG_TRACE_LOW_COUNTS) || (frame.raw[1] < AG_TRACE_LOW_COUNTS) || (frame.raw[2] < AG_TRACE_LOW_COUNTS)))
+        {
+            trace_glitch = true;
+            g_trace_glitches++;
+        }
+#endif
+    }
     if (s_outputs_enabled && !g_trace_frozen)
     {
         ag_trace_sample_t *t = &g_trace[g_trace_count % AG_TRACE_LEN];
@@ -220,15 +236,7 @@ void adc0_callback(adc_callback_args_t *p_args)
                                | (((R_PORT2->PIDR >> 5) & 1u) << 3)
                                | ((R_GPT1->GTST_b.TUCF & 1u) << 4));
         g_trace_count++;
-        s_trace_since_enable++;
-#if defined(AG_SENSE_EXTERNAL_CSA)
-        if ((s_trace_since_enable > 2000u) &&
-            ((frame.raw[0] < AG_TRACE_LOW_COUNTS) || (frame.raw[1] < AG_TRACE_LOW_COUNTS) || (frame.raw[2] < AG_TRACE_LOW_COUNTS)))
-        {
-            g_trace_glitches++;
-            if (g_trace_post == 0u) { g_trace_post = AG_TRACE_POST; }
-        }
-#endif
+        if (trace_glitch && (g_trace_glitch_trigger != 0u) && (g_trace_post == 0u)) { g_trace_post = AG_TRACE_POST; }
         if (g_trace_post != 0u)
         {
             g_trace_post--;

@@ -21,7 +21,7 @@
 extern "C" {
 #endif
 
-#define CTRACE_MAGIC       0x43545231u   /* "CTR1" */
+#define CTRACE_MAGIC       0x43545232u   /* "CTR2": slot header carries the firmware's reading of the contact */
 #define CTRACE_SLOTS       4u
 #define CTRACE_LEN         256u
 #define CTRACE_DECIMATION  8u            /* 2.5 kHz at a 20 kHz control loop: 102 ms per slot */
@@ -54,8 +54,21 @@ typedef struct
     uint16_t latch_index;   /**< Ring index of the first sample taken after the latch. */
     int8_t   direction;     /**< +1 / -1: sign of the commanded speed. */
     uint8_t  done;          /**< 1 when the slot is frozen. */
+    /* What the firmware made of this contact (ContactTrace_Result). It used to go out only as a console line, so
+     * a grab made without a recording lost it [bench 2026-11-22]. */
+    uint8_t  result;        /**< CTRACE_R_* bits. */
+    uint8_t  object_class;  /**< ag_object_class_t given to the object. */
+    uint16_t reserved;
+    float    travel_rad;    /**< Field travel during the load rise, mechanical rad at the motor. */
+    float    delta0_rad;    /**< Load angle at the start of the rise (electrical). */
+    float    delta1_rad;    /**< Load angle at the first sign of the stop condition. */
+    float    raw_rad_per_a; /**< Travel per amp of torque-producing current, before the load-angle share is removed. */
+    float    object_rad_per_a; /**< Object compliance: the figure the class is decided on. */
     ctrace_sample_t s[CTRACE_LEN];
 } ctrace_slot_t;
+
+#define CTRACE_R_REPORTED    0x01u   /* the gripper reported on this contact */
+#define CTRACE_R_RISE_VALID  0x02u   /* the load rise was measured (otherwise the class is unknown) */
 
 typedef struct
 {
@@ -70,6 +83,8 @@ typedef struct
     uint8_t  state;             /**< 0 idle, 1 recording, 2 after the latch. */
     uint8_t  divider;
     uint16_t post;
+    uint8_t  last_slot;         /**< Slot of the most recent latch. */
+    uint8_t  last_valid;        /**< 1 while last_slot refers to the contact that has just latched. */
 } contact_trace_t;
 
 extern contact_trace_t g_contact_trace;
@@ -83,6 +98,9 @@ void ContactTrace_Arm(void);
 void ContactTrace_Disarm(void);
 /** Mark the latch; the slot freezes CTRACE_POST samples later. */
 void ContactTrace_Latch(uint32_t time_us, float direction);
+/** Attach the gripper's reading to the contact that latched last (no effect if that latch was not recorded). */
+void ContactTrace_Result(bool rise_valid, float travel_rad, float delta0_rad, float delta1_rad, float raw_rad_per_a,
+                         float object_rad_per_a, uint8_t object_class);
 /** Call once per control period; decimates internally. */
 void ContactTrace_Sample(float delta_rad, float ratio, float field_mech_rad, uint16_t enc_raw, uint16_t reflex,
                          uint8_t flags);

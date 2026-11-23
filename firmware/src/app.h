@@ -40,6 +40,10 @@ typedef struct
     volatile bool     gripper_due;
     uint32_t     gripper_div;
     uint32_t     telemetry_period_ms;
+    uint32_t     time_ms;          /**< Milliseconds since start-up (wraps after 49.7 days). */
+    bool         ref_zero_pending; /**< Zero the reference encoder once the rotor rests after an enable. */
+    uint32_t     ref_zero_ms;      /**< When that was requested. */
+    uint32_t     time_last_us;     /**< Microsecond clock at the last whole millisecond counted. */
     uint32_t     telemetry_last_ms;
     uint32_t     heartbeat_last_ms;
     bool         led_state;

@@ -10,7 +10,7 @@
 #include "math/ag_math.h"
 #include "motor/contact_trace.h"
 
-#define RESP_MAX 400u
+#define RESP_MAX 480u
 
 typedef struct
 {
@@ -115,6 +115,11 @@ static void Command_Status(command_t *c)
     Fmt_Str(&f, " force_src=");      Fmt_UInt(&f, (uint32_t) gs->force.source);
     Fmt_Str(&f, " force_n=");        Fmt_Float(&f, gs->force.estimated_force_n, 2);
     Fmt_Str(&f, " rel_load=");       Fmt_Float(&f, gs->force.relative_load, 2);
+    if (c->cfg->mechanics.jaw_m_per_rad > 0.0f)
+    {
+        /* Screw jaw: how far the jaw has closed from its open stop. */
+        Fmt_Str(&f, " jaw_mm=");     Fmt_Float(&f, gs->finger_angle_est_rad * c->cfg->mechanics.jaw_m_per_rad * 1000.0f, 2);
+    }
     Fmt_Str(&f, " faults=");         Fmt_Hex(&f, gs->faults);
     Fmt_Str(&f, " cap=");            Fmt_Float(&f, Motor_CurrentCap(c->gripper->motor), 3);
     Fmt_Str(&f, " msg=\"");          Fmt_Str(&f, gs->message ? gs->message : ""); Fmt_Str(&f, "\"");
@@ -183,7 +188,8 @@ static void Command_Help(void)
 {
     Command_Send("ok commands: enable disable home open close hold release status faults clear_fault ident\n"
                  "   set_current <A> set_torque <Nm> set_speed <rad/s> set_force <N> telemetry on|off|header\n"
-                 "   set <param> <value> get <param> params verify_motor verify_geometry enc [zero|scan] ctrace [clear] help\n");
+                 "   set <param> <value> get <param> params verify_motor verify_geometry enc [zero|scan] ctrace [clear]\n"
+                 "   vise [<lead_mm> <travel_mm> [efficiency]] help\n");
 }
 
 static bool Command_Gripper(command_t *c, gripper_cmd_t cmd)
@@ -265,11 +271,11 @@ void Command_Execute(command_t *c, const char *input)
     strncpy(line, input, sizeof(line) - 1u);
     line[sizeof(line) - 1u] = '\0';
 
-    /* Tokenize on spaces (up to 3 tokens). */
-    char *argv[3] = { NULL, NULL, NULL };
+    /* Tokenize on spaces (up to 4 tokens). */
+    char *argv[4] = { NULL, NULL, NULL, NULL };
     int argc = 0;
     char *p = line;
-    while (*p != '\0' && argc < 3)
+    while (*p != '\0' && argc < 4)
     {
         while (*p == ' ' || *p == '\t') { p++; }
         if (*p == '\0') { break; }
@@ -316,6 +322,60 @@ void Command_Execute(command_t *c, const char *input)
         c->cfg->motor.params_verified = true;
         Config_Derive(c->cfg);
         Command_Send("ok motor parameters marked verified\n");
+    }
+    else if (strcmp(cmd, "vise") == 0)
+    {
+        /* vise <lead_mm> <travel_mm> [efficiency]: describe a jaw on a screw; `vise` alone reports. */
+        float lead_mm = 0.0f, travel_mm = 0.0f, eff = 0.0f;
+        gripper_state_t state = Gripper_Status(c->gripper)->state;
+        if (argc == 1)
+        {
+            /* report only */
+        }
+        else if ((argc < 3) || !Fmt_ParseFloat(argv[1], &lead_mm) || !Fmt_ParseFloat(argv[2], &travel_mm) ||
+                 ((argc >= 4) && !Fmt_ParseFloat(argv[3], &eff)) || (lead_mm <= 0.0f) || (travel_mm <= 0.0f) ||
+                 (eff < 0.0f) || (eff > 1.0f))
+        {
+            ok = false;
+            Command_Send("err vise <lead_mm> <travel_mm> [efficiency 0..1]\n");
+        }
+        else if ((state != GRIPPER_DISABLED) && (state != GRIPPER_OPEN))
+        {
+            ok = false;
+            Command_Send("err only while disabled or open\n");
+        }
+        else
+        {
+            Config_SetScrewJaw(c->cfg, lead_mm * 1.0e-3f, travel_mm * 1.0e-3f, eff);
+            Config_Derive(c->cfg);
+        }
+        if (ok)
+        {
+            const ag_mechanics_cfg_t *mc = &c->cfg->mechanics;
+            char buf[160];
+            fmt_t f;
+            Fmt_Init(&f, buf, sizeof(buf));
+            if (mc->jaw_m_per_rad <= 0.0f)
+            {
+                Fmt_Str(&f, "ok vise not set (pivoting finger, ratio=");
+                Fmt_Float(&f, mc->motor_to_finger_ratio, 2);
+                Fmt_Str(&f, ")\n");
+            }
+            else
+            {
+                /* Jaw force per amp of torque-producing current: Kt * ratio * efficiency / radius. */
+                float n_per_a = c->cfg->motor.kt_nm_per_a * mc->motor_to_finger_ratio * mc->transmission_efficiency /
+                                mc->effective_contact_radius_m;
+                Fmt_Str(&f, "ok vise ratio=");       Fmt_Float(&f, mc->motor_to_finger_ratio, 2);
+                Fmt_Str(&f, " travel_mm=");          Fmt_Float(&f, mc->finger_max_angle_rad * mc->jaw_m_per_rad * 1000.0f, 2);
+                Fmt_Str(&f, " mm_per_motor_rev=");   Fmt_Float(&f, AG_TWO_PI * mc->jaw_m_per_rad * 1000.0f / mc->motor_to_finger_ratio, 3);
+                Fmt_Str(&f, " efficiency=");         Fmt_Float(&f, mc->transmission_efficiency, 2);
+                Fmt_Str(&f, " n_per_a=");            Fmt_Float(&f, n_per_a, 1);
+                Fmt_Str(&f, " approach_mm_s=");      Fmt_Float(&f, c->cfg->grip.approach_speed_rad_s * mc->jaw_m_per_rad * 1000.0f / mc->motor_to_finger_ratio, 2);
+                Fmt_Char(&f, '\n');
+            }
+            Command_Send(buf);
+        }
     }
     else if (strcmp(cmd, "verify_geometry") == 0)
     {

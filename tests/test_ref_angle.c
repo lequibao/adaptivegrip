@@ -82,6 +82,10 @@ static void RunCase(float encoder_direction)
     float plant_at_zero = Sim_LoadAngle(&s_sim, st.angle_applied_rad);
     CHECK_MSG(fabsf(plant_at_zero) < 0.1f, "plant load angle at the zero %g", (double) plant_at_zero);
 
+    /* An offset in the accumulated field angle must not decide the direction (it once did, on the bench: the
+     * direction came out reversed and the true load angle ran as a sawtooth for the whole move). */
+    s_ref.field_e_rad -= 2.0f * AG_TWO_PI;             /* two turns of "movement" that never happened */
+
     /* Free run: the encoder direction is found, the true load angle tracks the plant. */
     Motor_RunVelocity(&s_motor, 8.0f, 30.0f, 0.5f);
     Run(1500);
@@ -110,6 +114,10 @@ static void RunCase(float encoder_direction)
     float plant = Sim_LoadAngle(&s_sim, st.angle_applied_rad) - plant_at_zero;
     CHECK_MSG(fabsf(AG_WrapPi(s_ref.delta_true_rad - plant)) < 0.15f, "loaded: ref %g plant %g",
               (double) s_ref.delta_true_rad, (double) plant);
+    /* A new zero keeps the direction: it belongs to the wiring. */
+    CHECK(RefAngle_Zero(&s_ref));
+    CHECK(s_ref.dir_known);
+    CHECK_NEAR(s_ref.dir, encoder_direction, 1e-6);
     CHECK(Fault_Get() == 0u);
 }
 

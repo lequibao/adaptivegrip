@@ -120,6 +120,19 @@ static void App_Events(uint32_t now_ms)
     {
         return;
     }
+    if ((g_app.last_state == GRIPPER_DISABLED) && (gs->state == GRIPPER_OPEN))
+    {
+        /* Just enabled: the alignment has pulled the rotor onto the field, so the reference encoder can be
+         * zeroed (what `enc zero` does by hand); without it the encoder's load angle stays blank after every
+         * reset. Not at this instant, though: the rotor may still be swinging in. App_Step does it once the
+         * shaft has been at rest for a moment. Validation output only; no effect without an encoder. */
+        g_app.ref_zero_pending = true;
+        g_app.ref_zero_ms      = now_ms;
+    }
+    if (gs->state != GRIPPER_OPEN)
+    {
+        g_app.ref_zero_pending = false;
+    }
     g_app.last_state = gs->state;
 
     char  line[200];
@@ -153,7 +166,12 @@ void App_Step(void)
 {
     Command_Poll(&g_app.command);
 
-    uint32_t now_ms = AG_HAL_TimeUs() / 1000u;
+    /* Milliseconds counted from differences of the microsecond clock. That clock wraps every 71.6 minutes;
+     * dividing it by 1000 made every time stamp restart from zero there. */
+    uint32_t whole_ms = (uint32_t) (AG_HAL_TimeUs() - g_app.time_last_us) / 1000u;
+    g_app.time_last_us += whole_ms * 1000u;
+    g_app.time_ms      += whole_ms;
+    uint32_t now_ms = g_app.time_ms;
     App_Button(now_ms);
     App_Events(now_ms);
 
@@ -169,6 +187,20 @@ void App_Step(void)
         motor_state_t fresh;
         Motor_Snapshot(&g_app.motor, &fresh);
         RefAngle_Poll(&g_app.ref, fresh.angle_applied_rad, AG_HAL_TimeUs());
+        if (g_app.ref_zero_pending && ((uint32_t) (now_ms - g_app.ref_zero_ms) >= 300u))
+        {
+            /* At rest: under 0.05 rad/s on the filtered shaft speed. Give up after 3 s (no encoder, or a shaft
+             * that never settles); `enc zero` remains available. */
+            if (g_app.ref.present && (AG_Abs(g_app.ref.enc_vel_rad_s) < 0.05f))
+            {
+                (void) RefAngle_Zero(&g_app.ref);
+                g_app.ref_zero_pending = false;
+            }
+            else if ((uint32_t) (now_ms - g_app.ref_zero_ms) >= 3000u)
+            {
+                g_app.ref_zero_pending = false;
+            }
+        }
     }
     if ((uint32_t) (now_ms - g_app.telemetry_last_ms) >= g_app.telemetry_period_ms)
     {
