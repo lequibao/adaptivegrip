@@ -42,6 +42,7 @@ typedef struct
     float    velocity_target;
     volatile float vel_cmd;      /**< Mechanical rad/s, written by Tick, read by ISR. */
     float    mech_angle;         /**< Integrated mechanical angle (ISR). */
+    float    mech_comp;          /**< What rounding has cost mech_angle so far (compensated summation). */
     float    theta_e;            /**< Electrical field angle, wrapped. */
     float    omega_e;
     ag_ramp_t current_ramp;

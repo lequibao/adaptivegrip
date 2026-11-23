@@ -349,8 +349,40 @@ static void DriverSenseTests(void)
     CHECK(glitch_id.state == IDENT_FAILED);
 }
 
+/* The position reference must stay locked to the electrical angle over a long move. Behind a 150:1 reduction a
+ * closing move is 180 rad at the motor; summing 1 mrad steps into a single-precision number near 180 loses or
+ * gains part of every step (0.3 rad over that move, and a different amount on the way back, so the open position
+ * crept by 0.05 rad per cycle on the bench). The electrical angle is wrapped and does not have that problem. */
+static void PositionCounterTest(void)
+{
+    Setup(AG_MOTOR_TYPE_BLDC, 0.105f);
+    sync_field_t *sf = &s_motor.sf;
+    float  pp = (float) s_cfg.motor.pole_pairs;
+    double travel_e = 0.0;
+    float  last = sf->theta_e;
+    sf->mech_angle = 0.0f;
+    for (int dir = 1; dir >= -1; dir -= 2)
+    {
+        sf->vel_cmd = 20.0f * (float) dir;
+        for (uint32_t k = 0; k < 180000u; k++)                 /* 9 s at 20 kHz = 180 rad */
+        {
+            SyncField_IsrUpdate(sf);
+            travel_e += (double) AG_WrapPi(sf->theta_e - last);
+            last = sf->theta_e;
+        }
+        float expect = (dir > 0) ? (float) (travel_e / (double) pp) : 0.0f;
+        CHECK_MSG(fabsf(sf->mech_angle - (float) (travel_e / (double) pp)) < 2.0e-3f,
+                  "counter %g, field really travelled %g rad", (double) sf->mech_angle, travel_e / (double) pp);
+        CHECK_MSG(fabsf(sf->mech_angle - expect) < 0.02f, "after the %s move the counter reads %g",
+                  (dir > 0) ? "closing" : "opening", (double) sf->mech_angle);
+    }
+    sf->vel_cmd = 0.0f;
+}
+
 void Test_MotorSim(void)
 {
+    TEST_SUITE("sync_field: position counter over a long move");
+    PositionCounterTest();
     TEST_SUITE("motor_sim (stepper)");
     StepperTests();
     TEST_SUITE("motor_sim (bldc)");

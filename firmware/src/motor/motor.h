@@ -86,6 +86,11 @@ typedef struct
     float              rise_delta_end;
     uint8_t            trace_flags;        /**< Reflex inputs of this period, for the contact trace. */
     bool               latch_rise_valid;   /**< A rise was in progress when the reflex latched. */
+    bool               latch_abrupt;       /**< Latched on the stall path with no rise at all, although the estimate
+                                                was working up to the stop: the rotor was stopped faster than the
+                                                estimator can follow. */
+    uint32_t           delta_valid_isr;    /**< isr_count of the last usable load-angle estimate. */
+    uint16_t           reflex_hold;        /**< Periods the debounce counter has been held instead of decayed. */
     float              latch_rise_travel_rad; /**< Field travel from the start to the end of the rise, mech rad. */
     float              latch_rise_delta0;
     float              latch_rise_delta1;

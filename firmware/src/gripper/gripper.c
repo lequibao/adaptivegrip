@@ -329,6 +329,16 @@ static void Gripper_DynamicCompliance(gripper_t *g)
             r.object_class        = Compliance_Classify(g->cfg, r.relative_compliance, true);
         }
     }
+    else if (m->latch_abrupt)
+    {
+        /* Stopped faster than the estimator can follow: no figure can be given, but the kind is not in doubt.
+         * Reported as compliance 0 with the rise marked not valid, so the number is never mistaken for a
+         * measurement. */
+        r.measured_compliance = 0.0f;
+        r.relative_compliance = 0.0f;
+        r.valid               = false;
+        r.object_class        = AG_OBJECT_RIGID;
+    }
     g->status.compliance   = r;
     g->status.object_class = r.object_class;
 }

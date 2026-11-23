@@ -280,6 +280,8 @@ void Motor_SetStopOnContact(motor_t *m, bool enable)
     {
         m->rise_active = false;
         m->latch_rise_valid = false;
+        m->latch_abrupt = false;
+        m->reflex_hold  = 0u;
         ContactTrace_Arm();
     }
     else if (!enable)
@@ -554,6 +556,7 @@ void Motor_CurrentIsr(motor_t *m, const ag_hal_adc_frame_t *frame)
             float rise_mech = SyncField_MechAngle(&m->sf) + m->damp_offset_e / (float) m->cfg->motor.pole_pairs;
             if (m->load.delta_fast_valid)
             {
+                m->delta_valid_isr = m->isr_count;
                 float d     = sgn * m->load.delta_fast;
                 float start = m->cfg->grip.rise_start_rad;
                 if (!m->rise_active)
@@ -587,8 +590,19 @@ void Motor_CurrentIsr(motor_t *m, const ag_hal_adc_frame_t *frame)
                 m->rise_theta_end = rise_mech;
                 m->rise_delta_end = load_hit ? (sgn * m->load.delta_fast) : m->cfg->grip.load_angle_target_rad;
             }
-            if (load_hit)       { m->reflex_count += 3u; }
-            else if (stall_hit) { m->reflex_count += 1u; }
+            /* Once the counter is running, a period in which the estimate has gone unusable is not evidence
+             * that the rotor turns freely: the estimate goes unusable exactly because the rotor has been
+             * braked. Such periods hold the counter instead of decaying it, for at most 10 ms in a row.
+             * [bench 2026-11-22: a firm grab made the estimate flicker in and out while the back-EMF ratio sat
+             * between the two thresholds; the counter went up and down for 20 ms and the field ran on to a
+             * true load angle of 2.3 rad before it stopped.] */
+            if (load_hit)       { m->reflex_count += 3u; m->reflex_hold = 0u; }
+            else if (stall_hit) { m->reflex_count += 1u; m->reflex_hold = 0u; }
+            else if ((m->reflex_count > 0u) && !m->load.delta_fast_valid &&
+                     (m->reflex_hold < (uint16_t) (0.010f / m->dt_isr)))
+            {
+                m->reflex_hold++;
+            }
             else if (m->reflex_count > 0u) { m->reflex_count--; }
             if (m->reflex_count >= m->reflex_limit)
             {
@@ -605,6 +619,12 @@ void Motor_CurrentIsr(motor_t *m, const ag_hal_adc_frame_t *frame)
                  * stall is confirmed), and it ended above where it started. */
                 bool recent_drop = (uint32_t) (m->isr_count - m->rise_drop_isr) <= (uint32_t) (0.020f / m->dt_isr);
                 m->latch_rise_valid      = (m->rise_active || recent_drop) && (m->rise_delta_end > m->rise_delta_start);
+                /* No rise, latched by the stall path, and the estimate was usable until at most 30 ms ago: it
+                 * never saw the load angle grow because the rotor was stopped within a few milliseconds. That
+                 * is itself the mark of a stiff stop. (Without a recently working estimate nothing is claimed:
+                 * a move too slow for the estimator would otherwise call everything stiff.) */
+                m->latch_abrupt          = !m->latch_rise_valid && !load_hit && stall_hit &&
+                                           ((uint32_t) (m->isr_count - m->delta_valid_isr) <= (uint32_t) (0.030f / m->dt_isr));
                 m->latch_rise_travel_rad = AG_Abs(m->rise_theta_end - m->rise_theta_start);
                 m->latch_rise_delta0     = m->rise_delta_start;
                 m->latch_rise_delta1     = AG_Min(m->rise_delta_end, AG_HALF_PI);

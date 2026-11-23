@@ -154,6 +154,7 @@ static void App_Events(uint32_t now_ms)
         Fmt_Str(&f, " raw_rad_per_a="); Fmt_Float(&f, gs->compliance.measured_compliance, 3);
         Fmt_Str(&f, " object_rad_per_a="); Fmt_Float(&f, gs->compliance.relative_compliance, 3);
         Fmt_Str(&f, " class=");        Fmt_Str(&f, Compliance_ClassName(gs->object_class));
+        Fmt_Str(&f, " abrupt=");       Fmt_UInt(&f, m->latch_abrupt ? 1u : 0u);
     }
     Fmt_Char(&f, '\n');
     if (!f.overflow && (AG_HAL_UartTxFree() >= f.len))

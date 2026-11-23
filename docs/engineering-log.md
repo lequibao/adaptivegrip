@@ -510,7 +510,36 @@ grab the rotor had slowed to half speed 16 ms before the latch and was back at 2
 - Found by that run: in the stop-and-hold mode a `set_current` during a hold started the re-load phases (the
   quasi-static loading the mode exists to avoid) instead of just changing the current; the first readings of
   the run were taken in the middle of it and are void. Now only the current changes and the field stays put.
-414 checks pass.
+- Soak test [bench], `tools/soak_test.py`: 126 close/release cycles in free air in 49 minutes, the board up for
+  76 minutes at the end. Every cycle ended in "closed: no object detected" and came back to OPEN; no false
+  contact, no fault bit, approach 9.32 s and release 9.65 s every time, 59 357 telemetry rows with never more
+  than 50 ms between them. The time stamp ran straight through 4 294 967 ms in 50 ms steps, which is the
+  time-stamp fix seen on the board. Stack peak unchanged at 1752 bytes; 8762 sense-glitch samples counted in
+  that time with nothing tripping.
+- The same data showed the open position creeping: the rotor rested 0.047 rad further each cycle, 6 rad after
+  126 cycles, while the reference said it was home, and the rotor travelled 179.74 rad for a commanded 180.
+  Cause: the mechanical position is a single-precision sum of 1 mrad steps; near 180 rad every step is rounded
+  the same way (+0.31 rad over the closing move, a different amount on the way back), while the electrical
+  angle is wrapped and exact. The position is now summed with compensation (Kahan). In the simulation the
+  counter read 180.309 after a real 179.999 rad and now agrees within 2 mrad; on the board, ten cycles: rest
+  position 0.249 rad every time (drift -0.0008 rad per cycle), travel 180.08 rad. On a vise this would have
+  been about 0.01 mm of jaw per cycle toward the open stop.
+- Bench check with the user and the live display [bench], `docs/data/2026-11-22-bench-check/`. First four
+  grabs: firm rigid (2.0 rad/A), soft soft (57.6), abrupt "no reading", firm rigid (2.2), and a return move
+  blocked by hand stopped after 0.73 s with "blocked while opening" (first time on hardware). No field step at
+  any latch. Verdicts appeared on the display as they happened.
+- From those traces: (1) an abrupt stop halts the rotor in 10 to 16 ms; the estimate goes unusable before it
+  has grown, the stall path latches, and whether a rise was "measured" depended on one ripple sample. Such a
+  latch (stall path, no rise, estimate usable until at most 30 ms before) is now classed rigid without a
+  figure, `abrupt=1` on the console line. (2) In one firm grab the estimate flickered while the back-EMF ratio
+  sat between the two thresholds; the debounce counter went up and down for 20 ms and the field ran on to a
+  true load angle of 2.3 rad. The counter is now held, not decayed, while the estimate is unusable, for at
+  most 10 ms in a row.
+- Four more grabs with those changes: abrupt, abrupt, firm, soft read rigid (abrupt), rigid (abrupt), rigid
+  (0.0 rad/A), soft (30.9 rad/A); largest true load angle at a stop 1.5 rad. Eight free-air cycles gave no
+  false contact. The abrupt path has no simulation test (the plant model keeps a usable estimate against any
+  stiffness) and the hold rule is not proven by three grabs against one.
+419 checks pass.
 
 *Identification failed once, then passed [bench].* One `ident` stopped with "current reads negative for positive
 voltage" and (as designed since this morning) the stage went off and the gripper to FAULT. It had passed five
@@ -553,12 +582,9 @@ Earlier notes from the same day, before the parts were named:
       principle, or a plain hold after contact. Until then do not trust `object=` / `compliance=`.
 - [ ] Demo mode works on the bare rotor with a hand (4 of 4 labelled grabs classed correctly). Repeat on the
       mechanism with real objects and set the thresholds there.
-- [ ] Two of three earlier grabs gave no rise measurement; cause unknown, watch for it with the contact trace
-      (the reading is now stored with it). Untested guess: a stop so abrupt that the estimate goes invalid
-      before it passes the 0.4 rad start, leaving only the stall path, which carries no rise. If hard objects
-      on the vise come out as "unknown", that is the case to look at: a stall with no rise at all is itself
-      the mark of a stiff stop.
-- [ ] **[bench]** Not yet seen on hardware: a blocked return move being stopped.
+- [ ] Abrupt stops are classed rigid without a figure (seen twice on hardware, no simulation test). On the
+      vise: check that hard objects read rigid one way or the other, and run a longer soak with the debounce
+      hold (8 cycles so far) before relying on it.
 - [ ] The software-I2C AS5600 driver has never met a real device; the Z index is unused.
 - [ ] Current resolution with 0.15 V/A is 5.4 mA/count: decide on oversampling once real noise is seen.
 - [ ] L298N stepper path: per-leg shunts on the two sense pins of each chip (4 signals, only 3 PGA inputs) or one

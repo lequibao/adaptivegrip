@@ -140,6 +140,9 @@ For an audience: `python tools/live_display.py`, then open http://127.0.0.1:8765
 the stream, `--replay file` to play a recording back). It holds the debug probe, so close `rtt_console.py`
 first; operate the board with S1.
 
+For confidence before a demonstration: `python tools/soak_test.py --until-ms 0 --min-cycles 20 --log
+build/soak.txt` runs close/release cycles in free air and checks each one (2026-11-22: 126 of 126 good).
+
 Other tools for this set-up: `python tools/stack_mark.py build/ra6t3_sfmini` (deepest use of the main stack
 since reset: 1752 of 4096 bytes after a close and release, 2026-11-22), `python tools/trace_dump.py
 build/ra6t3_sfmini` (last 12.8 ms of the current loop; it now keeps running through sense glitches, see its help

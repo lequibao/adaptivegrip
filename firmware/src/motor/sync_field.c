@@ -4,6 +4,19 @@
  */
 #include "motor/sync_field.h"
 
+/* Add a small step to the position. Behind a reduction the motor-side angle runs to hundreds of radians while
+ * a step is a milliradian, and a plain single-precision sum then rounds every step the same way: +0.31 rad over
+ * a 180 rad move, a different amount on the way back, and the open position crept by 0.05 rad per cycle
+ * [bench 2026-11-22, 126 cycles]. Compensated (Kahan) summation carries the rounding error into the next step.
+ * The volatile keeps an optimiser from cancelling the correction algebraically. */
+static void SyncField_AddMech(sync_field_t *sf, float step)
+{
+    volatile float y = step - sf->mech_comp;
+    volatile float t = sf->mech_angle + y;
+    sf->mech_comp  = (t - sf->mech_angle) - y;
+    sf->mech_angle = t;
+}
+
 void SyncField_Init(sync_field_t *sf, const ag_config_t *cfg, float dt_isr, float dt_tick)
 {
     sf->cfg        = cfg;
@@ -15,6 +28,7 @@ void SyncField_Init(sync_field_t *sf, const ag_config_t *cfg, float dt_isr, floa
     sf->velocity_target = 0.0f;
     sf->vel_cmd         = 0.0f;
     sf->mech_angle      = 0.0f;
+    sf->mech_comp       = 0.0f;
     sf->theta_e         = 0.0f;
     sf->omega_e         = 0.0f;
     AG_Ramp_Init(&sf->current_ramp, 1.0f, 0.0f, dt_isr);
@@ -27,6 +41,7 @@ void SyncField_SetMechAngle(sync_field_t *sf, float mech_angle)
 {
     /* Keep theta_e continuous: shift the mechanical reference only. */
     sf->mech_angle  = mech_angle;
+    sf->mech_comp   = 0.0f;
     sf->profile.pos = mech_angle;
     sf->target_mech = mech_angle;
 }
@@ -102,7 +117,7 @@ void SyncField_Tick(sync_field_t *sf)
 void SyncField_IsrUpdate(sync_field_t *sf)
 {
     float v = sf->vel_cmd;
-    sf->mech_angle += v * sf->dt_isr;
+    SyncField_AddMech(sf, v * sf->dt_isr);
     sf->omega_e     = v * sf->pole_pairs;
     sf->theta_e     = AG_WrapPi(sf->theta_e + sf->omega_e * sf->dt_isr);
     sf->i_ref       = AG_Ramp_Update(&sf->current_ramp, sf->i_target);
@@ -116,5 +131,5 @@ void SyncField_SetThetaE(sync_field_t *sf, float theta_e)
 void SyncField_AbsorbOffset(sync_field_t *sf, float offset_e)
 {
     sf->theta_e     = AG_WrapPi(sf->theta_e + offset_e);
-    sf->mech_angle += offset_e / sf->pole_pairs;
+    SyncField_AddMech(sf, offset_e / sf->pole_pairs);
 }

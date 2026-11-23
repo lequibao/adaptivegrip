@@ -338,6 +338,9 @@ class Model:
             valid = ev["rise_valid"] != 0 and ev["class"] in REAL_CLASSES and ev["compliance"] is not None
             if valid:
                 self._set_verdict(ev["class"], ev["compliance"], "event")
+            elif ev["class"] in REAL_CLASSES:
+                # A stop too abrupt to measure: the firmware names the class without a figure.
+                self._set_verdict(ev["class"], None, "abrupt")
             else:
                 self._set_verdict("none", None, "event")
 
@@ -1124,6 +1127,7 @@ td.none { color: var(--ink-2); text-align: left; }
       if (v.value == null) {
         note = v.cls === 'empty' ? 'Closed to the end of the travel without touching anything.'
              : v.cls === 'none' ? 'Contact detected. No valid load-rise measurement for this grab.'
+             : v.src === 'abrupt' ? 'Stopped faster than it can be measured: no figure, and that is what a rigid stop looks like.'
              : 'Class taken from the telemetry. No compliance figure was reported for this grab.';
       } else if (v.value > SCALE_MAX) {
         note = 'Beyond the end of the scale.';
