@@ -48,6 +48,7 @@ typedef struct
     float    sum_v;
     float    sum_i;
     uint32_t n;
+    uint16_t neg_count;      /**< Consecutive clearly negative samples during the ramp. */
     float    i0;
     float    decay_integral;
     float    r_meas[2];

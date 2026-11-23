@@ -142,6 +142,12 @@ typedef struct
     float compliance_probe_blank_ms; /**< Ignore this long after the step (L di/dt transient). */
     bool  compliance_probe_enabled;
     bool  adaptive_hold_enabled;
+    bool  hold_after_contact;        /**< After the contact stop just hold the frozen field: no quasi-static
+                                          loading and no standstill probe (both need the flux odometer, which
+                                          a small-flux motor on a real driver cannot support). */
+    bool  dynamic_compliance_enabled;/**< Judge the object from how far the motor travels while the load angle
+                                          rises from rise_start_rad to the stop target during the approach. */
+    float rise_start_rad;            /**< Load angle (electrical) where that rise measurement starts. */
     bool  slip_monitor_enabled;      /**< Experimental motor-only slip inference during HOLD. */
     float slip_bemf_threshold_v;     /**< Back-EMF magnitude that counts as unexpected motion while holding. */
     float slip_current_step_a;       /**< Hold-current increase per suspected slip (adaptive). */

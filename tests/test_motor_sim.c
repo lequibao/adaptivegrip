@@ -304,6 +304,25 @@ static void DriverSenseTests(void)
     CHECK(!ac->overcurrent);                      /* first sample: not yet */
     AdcCurrent_Process(ac, &f, &s_motor.ps);
     CHECK(ac->overcurrent);                       /* second consecutive sample: trip */
+
+    /* The polarity check of the identification must not fire on one bad sample, only on a reading that stays
+     * negative for a millisecond. */
+    motor_ident_t glitch_id;
+    uint8_t axis = 0u;
+    Ident_Init(&glitch_id, &s_cfg, 1.0f / 20000.0f);
+    Ident_Start(&glitch_id, 0.3f, 3.0f);
+    for (int k = 0; k < 100; k++) { (void) Ident_Step(&glitch_id, 0.05f, &axis); }
+    (void) Ident_Step(&glitch_id, -0.40f, &axis);         /* one glitch sample */
+    CHECK(Ident_Running(&glitch_id));
+    for (int k = 0; k < 100; k++) { (void) Ident_Step(&glitch_id, 0.05f, &axis); }
+    for (int k = 0; k < 19; k++)  { (void) Ident_Step(&glitch_id, -0.40f, &axis); }
+    CHECK(Ident_Running(&glitch_id));                     /* 0.95 ms: not yet */
+    (void) Ident_Step(&glitch_id, 0.05f, &axis);          /* interrupted: the count starts again */
+    for (int k = 0; k < 19; k++)  { (void) Ident_Step(&glitch_id, -0.40f, &axis); }
+    CHECK(Ident_Running(&glitch_id));
+    for (int k = 0; k < 2; k++)   { (void) Ident_Step(&glitch_id, -0.40f, &axis); }
+    CHECK(!Ident_Running(&glitch_id));
+    CHECK(glitch_id.state == IDENT_FAILED);
 }
 
 void Test_MotorSim(void)

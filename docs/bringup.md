@@ -105,6 +105,27 @@ Reference figures from 2026-11-22 (0.25 A): at 6.3 rad/s the load-angle estimate
 free rotor: true load angle -0.13 rad, estimate -0.19 rad; rotor braked by hand: true -0.69 rad, estimate
 -0.70 rad, and the homing move stops by itself 0.4 s after the braking starts.
 
+## 1d. Grip cycle on the bench motor (demo mode)
+
+The 2804 profile stops on contact, holds, and judges the object from the load rise during the approach
+(engineering log, 2026-11-22). Without a mechanism, a virtual reduction makes the closing move long enough:
+
+1. `enable`, `ident`, `set ratio 150` (1.2 rad of finger = 180 rad at the motor, about 9 s at 20 rad/s).
+2. `close` with nothing in the way: APPROACH, then HOLD with "closed: no object detected". `release` returns.
+3. `close` and grab the rotor after a couple of seconds: APPROACH, CONTACT, HOLD. `status` shows `object=` and
+   `compliance=` (motor rad per amp; small = stiff). `release` to open.
+4. `set approach_i <A>` changes how hard it presses before stopping; `set_current <A>` sets the hold current.
+
+The user button S1 does the same without a console: one press enables, the next closes, the next releases
+(and a press in FAULT clears the fault). With a recording running (`python tools/rtt_console.py --log run.csv`)
+every state change adds a line starting with `#`, and the CONTACT line carries the stiffness measurement.
+
+After a grab, `python tools/contact_dump.py build/ra6t3_sfmini --rows` shows the 100 ms around the stop at
+2.5 kHz: rotor speed from the encoder, the estimate and the true load angle, the reflex counter. The board
+keeps the first four contacts after `ctrace clear`. Reference traces: `docs/data/2026-11-22-hand-grabs/`.
+
+Restore `set ratio 1` afterwards (parameters are not stored; a reset also restores them).
+
 ## 2. Current sensing (Phase 2) — motor disconnected
 
 1. `enable` → the stage stays off while 512 zero-current samples are averaged, then LED1 blinks fast. `status`

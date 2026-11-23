@@ -125,6 +125,9 @@ void     AG_HAL_ExitCritical(uint32_t key);
  */
 bool     AG_HAL_RefAngleRead(float *angle_rad);
 uint32_t AG_HAL_RefAngleStatus(void);
+/** Raw count of the reference encoder (wraps at 2^16, 0 when none is fitted). Unlike AG_HAL_RefAngleRead this
+ *  has no state and may be called from the control interrupt; only differences between calls mean anything. */
+uint16_t AG_HAL_RefRawCount(void);
 /** Bring-up aid: a one-line description of what the port finds on the sensor's bus (0 = nothing to say).
  *  May block for tens of milliseconds; call it with the stage disabled. */
 size_t   AG_HAL_RefAngleDiag(char *buf, size_t cap);

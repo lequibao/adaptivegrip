@@ -6,6 +6,7 @@
 #include "app.h"
 #include "system/fault_manager.h"
 #include "hal_host.h"
+#include "motor/contact_trace.h"
 
 static sim_motor_t s_sim;
 
@@ -163,8 +164,168 @@ static void CycleTest(float object_k, ag_object_class_t expected_class, bool che
     CHECK(Fault_Get() == 0u);
 }
 
+/**
+ * Hold-after-contact with the object judged from the load rise during the approach (the mode used on motors whose
+ * flux is too small for the standstill tracker): no GRIP phase at all, HOLD is reached and kept, the class comes
+ * out right for a stiff and for a yielding object.
+ */
+static float DynamicModeTest(float object_k, ag_object_class_t expected_class)
+{
+    SetupApp(object_k, true);
+    g_app.cfg.grip.hold_after_contact         = true;
+    g_app.cfg.grip.compliance_probe_enabled   = false;
+    g_app.cfg.grip.dynamic_compliance_enabled = true;
+    /* Direct drive at 3 rad/s: a stiff object still reads about 0.08 rad/A, because the field keeps moving for
+     * the few milliseconds the estimator needs to see the stall. The band between the classes is narrow
+     * here; behind a reduction the object's travel at the motor grows with the ratio and the floor does not. */
+    g_app.cfg.grip.compliance_rigid_threshold = 0.12f;
+    g_app.cfg.grip.compliance_soft_threshold  = 0.15f;
+
+    Cmd("enable");
+    CHECK(RunUntilState(GRIPPER_OPEN, 2000) == GRIPPER_OPEN);
+    Cmd("home");
+    CHECK(RunUntilState(GRIPPER_HOMING, 50) == GRIPPER_HOMING);
+    CHECK(RunUntilState(GRIPPER_OPEN, 4000) == GRIPPER_OPEN);
+    CHECK(g_app.gripper.homed);
+
+    Cmd("close");
+    bool saw_grip = false;
+    bool saw_contact = false;
+    uint32_t hold_ms = 0u;
+    for (uint32_t t = 0; t < 6000u && hold_ms < 1500u; t += 5u)
+    {
+        HostHal_RunMs(5); App_Step(); Drain();
+        if (g_app.gripper.state == GRIPPER_GRIP)    { saw_grip = true; }
+        if (g_app.gripper.state == GRIPPER_CONTACT) { saw_contact = true; }
+        hold_ms = (g_app.gripper.state == GRIPPER_HOLD) ? hold_ms + 5u : 0u;
+    }
+    const gripper_status_t *gs = Gripper_Status(&g_app.gripper);
+    CHECK_MSG(hold_ms >= 1500u, "state=%s msg=%s", Gripper_StateName(g_app.gripper.state), gs->message);
+    CHECK(saw_contact);
+    CHECK(!saw_grip);                               /* no quasi-static loading, no probe */
+    CHECK(!gs->no_object);
+    CHECK(!g_app.gripper.reload_requested);
+    CHECK_MSG(gs->compliance.valid, "rise not captured: travel=%g d0=%g d1=%g", (double) g_app.motor.latch_rise_travel_rad,
+              (double) g_app.motor.latch_rise_delta0, (double) g_app.motor.latch_rise_delta1);
+    CHECK_MSG(gs->object_class == expected_class, "class=%s relative=%g rad/A (field travel %g rad, d0=%g d1=%g)",
+              Compliance_ClassName(gs->object_class), (double) gs->compliance.relative_compliance,
+              (double) g_app.motor.latch_rise_travel_rad, (double) g_app.motor.latch_rise_delta0,
+              (double) g_app.motor.latch_rise_delta1);
+    CHECK(s_sim.object_force_proxy > 0.0f);         /* the object is being pressed */
+
+    /* The contact trace kept this event: a frozen slot whose ring wrapped (the approach lasts longer than the
+     * window), exactly CTRACE_POST samples after the latch, a hit flag just before it, and an encoder count that
+     * was moving before the latch. The homing latch against the stop took the slot before it. */
+    CHECK(g_contact_trace.magic == CTRACE_MAGIC);
+    CHECK_MSG(g_contact_trace.used == 2u, "used=%u", (unsigned) g_contact_trace.used);
+    if (g_contact_trace.used >= 1u)
+    {
+        const ctrace_slot_t *slot = &g_contact_trace.slot[g_contact_trace.used - 1u];
+        CHECK(slot->done == 1u);
+        CHECK(slot->count == CTRACE_LEN);
+        CHECK(slot->direction == 1);
+        uint32_t latched = 0u;
+        bool hit_before = false;
+        for (uint32_t k = 0; k < CTRACE_LEN; k++)
+        {
+            if (slot->s[k].flags & CTRACE_F_LATCHED) { latched++; }
+        }
+        for (uint32_t back = 1u; back <= 8u; back++)
+        {
+            const ctrace_sample_t *sample = &slot->s[(slot->latch_index + CTRACE_LEN - back) % CTRACE_LEN];
+            if (sample->flags & (CTRACE_F_LOAD_HIT | CTRACE_F_STALL_HIT)) { hit_before = true; }
+        }
+        CHECK_MSG(latched == CTRACE_POST, "latched samples %u", (unsigned) latched);
+        CHECK(hit_before);
+        const ctrace_sample_t *oldest = &slot->s[slot->next];
+        const ctrace_sample_t *at     = &slot->s[slot->latch_index];
+        CHECK((int16_t) (uint16_t) (at->enc_raw - oldest->enc_raw) != 0);
+        CHECK((int16_t) (uint16_t) (at->field_mrad - oldest->field_mrad) > 0);
+    }
+    CHECK(fabsf(s_sim.omega_m) < 0.3f);
+    CHECK_NEAR(gs->hold_current_a, Adaptive_HoldCurrent(&g_app.cfg, gs->object_class), 1e-3);
+    CHECK_MSG(Fault_Get() == 0u, "faults=0x%lx", (unsigned long) Fault_Get());
+
+    Cmd("release");
+    CHECK(RunUntilState(GRIPPER_OPEN, 4000) == GRIPPER_OPEN);
+    return gs->compliance.relative_compliance;
+}
+
+/* Press the user button for 100 ms, then let go for 100 ms. */
+static void PressButton(void)
+{
+    HostHal_SetButton(true);
+    for (int k = 0; k < 20; k++) { HostHal_RunMs(5); App_Step(); Drain(); }
+    HostHal_SetButton(false);
+    for (int k = 0; k < 20; k++) { HostHal_RunMs(5); App_Step(); Drain(); }
+}
+
+/* One-button operation: enable, close, release, and fault clearing, each on one press. */
+static void ButtonTest(void)
+{
+    SetupApp(60.0f, true);
+    CHECK(g_app.gripper.state == GRIPPER_DISABLED);
+
+    /* Contact bounce shorter than the debounce time does nothing. */
+    HostHal_SetButton(true);
+    for (int k = 0; k < 3; k++) { HostHal_RunMs(5); App_Step(); }
+    HostHal_SetButton(false);
+    for (int k = 0; k < 20; k++) { HostHal_RunMs(5); App_Step(); }
+    CHECK(g_app.gripper.state == GRIPPER_DISABLED);
+
+    PressButton();                                             /* DISABLED -> enable */
+    CHECK(RunUntilState(GRIPPER_OPEN, 2000) == GRIPPER_OPEN);
+
+    /* Holding the button down is one press, not a stream of them. */
+    HostHal_SetButton(true);
+    for (int k = 0; k < 200; k++) { HostHal_RunMs(5); App_Step(); Drain(); }
+    CHECK(g_app.gripper.state == GRIPPER_APPROACH || g_app.gripper.state == GRIPPER_CONTACT ||
+          g_app.gripper.state == GRIPPER_GRIP || g_app.gripper.state == GRIPPER_HOLD);   /* OPEN -> close, once */
+    HostHal_SetButton(false);
+    for (int k = 0; k < 20; k++) { HostHal_RunMs(5); App_Step(); Drain(); }   /* released for longer than the debounce */
+    CHECK(RunUntilState(GRIPPER_HOLD, 6000) == GRIPPER_HOLD);
+    /* LED1 is steady while closing or gripping: sampled over half a second it never goes dark. */
+    bool led_dark = false;
+    for (int k = 0; k < 100; k++) { HostHal_RunMs(5); App_Step(); Drain(); if (!HostHal_Led(0u)) { led_dark = true; } }
+    CHECK(g_app.gripper.state == GRIPPER_HOLD || g_app.gripper.state == GRIPPER_GRIP);
+    CHECK(!led_dark);
+
+    /* Something in the way of the return move: the rotor must be stopped there, not ground past. The speed
+     * floor is raised so that the "fast enough for the back-EMF" clause is false, as it is on the bench motor;
+     * the reflex must then be armed by the time fallback. */
+    g_app.cfg.motor.bemf_speed_floor_rad_s = 0.8f * g_app.cfg.grip.release_speed_rad_s * (float) g_app.cfg.motor.pole_pairs;
+    s_sim.p.stop_angle = s_sim.theta_m - 0.35f;
+    PressButton();                                             /* HOLD -> release */
+    CHECK_MSG(g_app.gripper.state == GRIPPER_RELEASE || g_app.gripper.state == GRIPPER_OPEN, "state=%s msg=%s button=%d", Gripper_StateName(g_app.gripper.state), g_app.gripper.status.message, (int) g_app.button_state);
+    CHECK(RunUntilState(GRIPPER_OPEN, 4000) == GRIPPER_OPEN);
+    CHECK_MSG(strstr(g_app.gripper.status.message, "blocked") != NULL, "msg=%s", g_app.gripper.status.message);
+    /* Stopped at the obstacle with the field still on the rotor: no pole was slipped. */
+    CHECK_MSG(fabsf(s_sim.theta_m - s_sim.p.stop_angle) < 0.1f, "rotor %g, obstacle %g", (double) s_sim.theta_m, (double) s_sim.p.stop_angle);
+    CHECK_MSG(fabsf(Sim_LoadAngle(&s_sim, g_app.gripper.ms.angle_cmd_rad)) < 2.6f, "load angle %g (a slipped pole would pass pi)",
+              (double) Sim_LoadAngle(&s_sim, g_app.gripper.ms.angle_cmd_rad));
+    bool led_seen_dark = false;                                 /* open again: LED1 is a heartbeat, not steady */
+    for (int k = 0; k < 100; k++) { HostHal_RunMs(5); App_Step(); Drain(); if (!HostHal_Led(0u)) { led_seen_dark = true; } }
+    CHECK(led_seen_dark);
+
+    HostHal_SetHwOvercurrent(true);                            /* a fault ... */
+    HostHal_RunMs(20);
+    App_Step();
+    CHECK(g_app.gripper.state == GRIPPER_FAULT);
+    HostHal_SetHwOvercurrent(false);
+    PressButton();                                             /* ... is cleared by a press */
+    CHECK(RunUntilState(GRIPPER_DISABLED, 200) == GRIPPER_DISABLED);
+    CHECK(Fault_Get() == 0u);
+}
+
 void Test_GripperSim(void)
 {
+    TEST_SUITE("gripper_sim: one-button operation");
+    ButtonTest();
+    TEST_SUITE("gripper_sim: hold after contact, object judged during the approach");
+    float c_rigid = DynamicModeTest(60.0f, AG_OBJECT_RIGID);
+    float c_soft  = DynamicModeTest(0.3f, AG_OBJECT_SOFT);
+    CHECK_MSG(c_soft > 2.0f * c_rigid, "soft %g rad/A is not clearly above rigid %g rad/A", (double) c_soft, (double) c_rigid);
+
     TEST_SUITE("gripper_sim: rigid object");
     CycleTest(60.0f, AG_OBJECT_RIGID, true, 0.12f);
     TEST_SUITE("gripper_sim: soft object");

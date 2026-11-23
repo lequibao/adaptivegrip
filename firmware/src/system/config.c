@@ -133,6 +133,9 @@ static void Config_CommonDefaults(ag_config_t *cfg)
     cfg->grip.compliance_probe_blank_ms = 1.0f;
     cfg->grip.compliance_probe_enabled  = true;
     cfg->grip.adaptive_hold_enabled     = true;
+    cfg->grip.hold_after_contact        = false;
+    cfg->grip.dynamic_compliance_enabled= false;
+    cfg->grip.rise_start_rad            = 0.4f;   /* well above the free-running load angle and its ripple */
     cfg->grip.slip_monitor_enabled      = false; /* experimental, off by default */
     cfg->grip.slip_bemf_threshold_v     = 0.05f;
     cfg->grip.slip_current_step_a       = 0.05f;
@@ -248,6 +251,15 @@ void Config_LoadDefaults(ag_config_t *cfg, ag_motor_type_t motor_type)
         cfg->grip.release_speed_rad_s     = 20.0f;
         cfg->grip.idle_current_a          = 0.10f;
         cfg->control.align_current_a      = 0.25f;
+        /* Bench finding 2026-11-22: with 3.5 mWb of flux the standstill tracker is fooled by the driver's
+         * voltage error (field stepped nine electrical turns past a rotor held still). So: stop on contact,
+         * hold, and judge the object from the load rise during the approach. Thresholds are in motor rad of
+         * object travel per amp and are placeholders until measured on the mechanism. */
+        cfg->grip.hold_after_contact         = true;
+        cfg->grip.compliance_probe_enabled   = false;
+        cfg->grip.dynamic_compliance_enabled = true;
+        cfg->grip.compliance_soft_threshold  = 10.0f;
+        cfg->grip.compliance_rigid_threshold = 3.0f;
 #endif
     }
 

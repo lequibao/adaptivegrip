@@ -307,6 +307,122 @@ the compliance estimate need either a much better voltage model at standstill or
 (for instance a small injected oscillation and its measured current response), and until then the grip after
 contact should simply hold the frozen field at a chosen current.
 
+*Demo mode: stop, hold, and judge the object during the approach (same day; presentation due about
+2026-11-30).* Since nothing after the stop can be trusted on this motor, the 2804 profile now selects:
+- `grip.hold_after_contact`: after the contact stop and the settle time the gripper goes straight to HOLD at the
+  class-dependent (or user) current. No quasi-static loading, no standstill probe, no GRIP state.
+- `grip.dynamic_compliance_enabled`: the fast loop remembers where the applied field was at the last upward
+  crossing of `rise_start_rad` (0.4 rad) by the load angle and where it was at the first sign of the stop
+  condition; that travel, less the growth of the load angle itself, divided by I x (sin d1 - sin d0), is Kt / k
+  of the object in motor rad per amp, the same quantity the standstill probe was meant to deliver, measured
+  while the estimator is still valid. A start is dropped when the load angle falls back, except that a drop in
+  the 20 ms before a stall latch still counts (the estimate bounces when the rotor hits something stiff).
+Both are off by default; the generic behaviour and its tests are unchanged.
+
+Simulation (direct-drive stepper, 3 rad/s): a 60 Nm/rad object reads 0.083 rad/A and a 0.3 Nm/rad object
+0.226 rad/A, both end in a stable HOLD without ever entering GRIP. The stiff reading is not zero because the
+field keeps moving for the milliseconds the estimator needs to see the stall; that floor does not grow with a
+reduction, while an object's travel at the motor does, so the classes should separate much better behind a screw.
+Thresholds in the 2804 profile (rigid below 2, soft above 6 rad/A) are placeholders. Two earlier variants of the
+measurement failed in simulation first: taking the first momentary crossing of the target as the end (ripple),
+and dropping the start on any fall-back (the bounce before a stall).
+
+Bench, bare rotor, virtual 150:1: closing on nothing ends in HOLD "closed: no object detected" as before.
+
+*Demo mode with a hand on the rotor [bench].* Firm grab 4.2 s into the approach: CONTACT, then HOLD 0.1 s
+later with no GRIP phase, `object=rigid`, hold current 0.5 A; HOLD stayed put for the 6.2 s until the release
+and the encoder shows the rotor within 0.04 rad throughout (true load angle about +0.7 rad at 0.5 A). Raw
+measurement: the field travelled 0.054 rad (2.7 ms at 20 rad/s) from the load angle passing 0.42 rad to the first
+sign of the stop, less than the 0.083 rad the load-angle growth itself accounts for, so the object travel is
+clamped to zero. That is the rigid reference on this set-up: raw 0.41 rad/A, object 0.
+Two attempts at a soft, progressive squeeze showed nothing at all: the encoder speed stayed between 19.3 and
+21 rad/s for the whole travel and the move ended in "no object detected". Whether the squeeze was too light to
+load the motor or did not happen in the window is not known; there is no soft reading yet, so the class
+thresholds are still placeholders.
+Side observation from these runs: free running in the closing (positive) direction the estimate reads about
+-0.05 rad while the encoder says +0.13 rad; in the opposite direction it was -0.19 against -0.13. So the
+estimate carries an offset of roughly -0.1 to -0.2 rad that does not change sign with direction; it does not
+matter at the 1 rad stop threshold (true load angle at the stop was +1.05 rad) but it does for small loads.
+
+*One-button operation and event lines.* Timing a grab against a console command typed elsewhere did not work
+(two soft-squeeze runs missed), so the user button S1 (P304) now drives the cycle: DISABLED -> enable, OPEN ->
+close, FAULT -> clear_fault, anything moving or holding -> release; 30 ms debounce, acts on the press. Simulated
+in `test_gripper_sim.c` (bounce ignored, a held button is one press). The log also carries one `#` line per
+gripper state change, and on CONTACT the raw rise measurement (`travel_rad`, `d0`, `d1`, raw and object
+compliance, class), so every grip leaves its own record. 332 checks pass. On the bench a two-minute recording stayed in OPEN, but just after it ended the user ran one cycle with the
+button, visible in the console backlog: press -> APPROACH, grab 5.3 s later -> CONTACT -> HOLD 0.1 s later,
+press 8.5 s later -> RELEASE -> OPEN. So the button path works on hardware. That grab read `travel_rad=0.5597`
+from d0 = 0.413 to d1 = 1.000, i.e. raw 4.2 rad/A and object 3.6 rad/A, against 0.054 rad (raw 0.41, object 0)
+for the firm grab earlier: a factor of ten in field travel between a yielding and a rigid hold on the bare
+rotor. With the placeholder thresholds (rigid below 2, soft above 6) it classed as medium. One sample of each;
+the thresholds are not set yet. A three-minute recording afterwards holds six more button-driven cycles
+(press, 9.3 s approach, HOLD "closed: no object detected", press, release), all without any braking in the
+encoder data: after the acceleration the speed never left 19-20.7 rad/s and the true load angle stayed within
++/-0.18 rad. So the button and the no-object path repeated six times without a fault or a false contact, but no
+further grab was measured. (The stage was then disabled from the console, unaware that the user was in the
+middle of a session.)
+
+*The grabs were in the return move; two more gaps closed.* Going through that three-minute recording phase by
+phase: every approach was untouched (19.9-20.1 rad/s in every half second, load angle zero, same as a hands-off
+run), but in five of the six RELEASE moves the rotor stalled while the field went on: encoder travel 18.8, 32.7,
+44.1, 121.3 and 171.4 rad for 75.5 and 180 rad commanded. The recording had started with the gripper already in
+HOLD, so the user's first press was a release and closing and opening were swapped from then on; a bare rotor
+looks the same both ways. Consequences:
+- The return move was blind. Its contact reflex was only armed when the speed was "fast enough for the
+  back-EMF" (1.5 x the speed floor), which 20 rad/s is not for this motor (140 against 150 rad/s electrical);
+  the approach has a time fallback for that, the release had none. It now uses the same rule. Simulated: with
+  the floor raised so the clause is false, a release into an obstacle stops there ("blocked while opening"),
+  rotor on the obstacle, no pole slipped.
+- LED1 is now steady while closing or gripping and a heartbeat otherwise, so the phase can be read off the
+  board.
+338 checks pass. Neither change has been seen on the bench yet: two further recordings (three minutes inside a
+turn, five minutes in the background) contain no button press at all. It turned out that instructions written
+during a turn only reach the user when the turn ends, which is why earlier timed windows were missed. The
+telemetry stream is therefore switched off and the board left enabled, so that only the `#` event lines
+accumulate in the console buffer (room for about five grips) to be read whenever the user has done them.
+
+*Working with the user at the bench.* Several timed windows were missed because text written during a turn
+only reaches the user when the turn ends, and no notification had been sent. Procedure from now on: make the
+bench action free of any deadline (button-driven, results kept on the board), send a notification saying what to
+do, and wait for the reply before reading anything.
+
+*Contact trace.* `motor/contact_trace.c` keeps, for each of the first four contact latches after a clear, 256
+samples at 2.5 kHz ending 9.6 ms after the latch: fast load-angle estimate, back-EMF ratio, reflex counter and
+hit flags, applied field position, and the raw encoder count (new `AG_HAL_RefRawCount()`, safe in the control
+interrupt). `tools/contact_dump.py` reads it over SWD, prints a summary per contact and writes CSV; `ctrace`
+and `ctrace clear` on the console. 12 KB of RAM (75 % used now). Checked on the board with a forced contact
+(`set bemf_thr 1.6` in free air) before any real use.
+
+*Firm and soft grabs, labelled [bench].* Three grabs recorded only as event lines came back as unknown, soft
+(10.4 rad/A), unknown, with no way of telling which grab was which; that is what the trace was built for. The
+next four, done by the user in the agreed order and all latched on the load-angle path with a valid rise:
+
+    grab      field travel during the rise   object compliance   class     rise lasted
+    1 firm    0.017 rad                      0 rad/A             rigid     about 10 ms
+    2 firm    0.304 rad                      1.8 rad/A           rigid     about 23 ms
+    3 soft    7.27 rad                       61 rad/A            soft      364 ms
+    4 soft    3.24 rad                       23 rad/A            soft      162 ms
+
+More than a factor of ten between the two kinds, on the bare rotor, by hand. Thresholds in the 2804 profile set
+from this to rigid below 3 and soft above 10 rad/A (the earlier unlabelled "yielding" grabs at 3.6 and 10.4 fall
+in between, as medium). They describe a hand on a bare rotor behind a virtual reduction and will have to be
+set again on the mechanism. The traces are in `docs/data/2026-11-22-hand-grabs/`.
+What the firm traces show: the rotor starts to slow about 25 ms before the latch and the true load angle climbs
+to 1.2 rad; the estimate stays near zero for the first 15 ms, then rises steeply and crosses the 1.0 rad
+target 2.8 ms before the latch, the reflex debounce taking the rest. So the estimate runs 8 to 10 ms behind
+the truth in a fast event (1.6 ms behind in the slower firm grab), and the stop happens with the true load
+angle at about 1.2 rad instead of 1.0. Nine milliseconds after the latch the hand had not yet stopped the rotor
+completely; it was catching up with the frozen field.
+Not explained: why two of the three earlier grabs produced no rise measurement. It did not happen in these
+four; the trace will show it if it recurs.
+
+*Identification failed once, then passed [bench].* One `ident` stopped with "current reads negative for positive
+voltage" and (as designed since this morning) the stage went off and the gripper to FAULT. It had passed five
+times on this set-up and passed again afterwards. The trace buffer had already frozen on an earlier glitch, so
+the samples were not captured; the single-sample common-mode glitch is the likely cause, because the check
+acted on one sample. It now needs the negative reading to last 1 ms. Tool fix along the way: `trace_dump.py
+--csv` crashed. 322 checks pass.
+
 *Consequence for the application.* With 3.9 ohm and 3.5 mWb the back-EMF only clears the resistive uncertainty
 above about 100 rad/s electrical (14 rad/s at the motor). The load-angle estimate was not valid during the homing
 move (`angle_valid=0`). Motor-as-sensor contact detection with this motor needs either a reduction (motor fast,
@@ -340,7 +456,11 @@ Earlier notes from the same day, before the parts were named:
 - [ ] **Standstill tracking does not work on the 2804 + DRV8316** (flux odometer fooled, field slips poles
       during loading, compliance figure meaningless). Decide: better standstill voltage model, another
       principle, or a plain hold after contact. Until then do not trust `object=` / `compliance=`.
-- [ ] **[bench]** Re-run the grip cycle to confirm HOLD settles after the one-probe fix.
+- [ ] Demo mode works on the bare rotor with a hand (4 of 4 labelled grabs classed correctly). Repeat on the
+      mechanism with real objects and set the thresholds there.
+- [ ] Two of three earlier grabs gave no rise measurement; cause unknown, watch for it with the contact trace.
+- [ ] **[bench]** Not yet seen on hardware: a blocked return move being stopped.
+- [ ] The trace buffer freezes on the first glitch after enable and then misses later events: re-arm it.
 - [ ] The software-I2C AS5600 driver has never met a real device; the Z index is unused.
 - [ ] Current resolution with 0.15 V/A is 5.4 mA/count: decide on oversampling once real noise is seen.
 - [ ] L298N stepper path: per-leg shunts on the two sense pins of each chip (4 signals, only 3 PGA inputs) or one

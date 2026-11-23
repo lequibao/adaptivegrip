@@ -43,6 +43,10 @@ typedef struct
     uint32_t     telemetry_last_ms;
     uint32_t     heartbeat_last_ms;
     bool         led_state;
+    gripper_state_t last_state;    /**< For the state-change event lines. */
+    bool         button_raw;       /**< Last sampled level of the user button. */
+    bool         button_state;     /**< Debounced state. */
+    uint32_t     button_change_ms; /**< When the raw level last changed. */
 } app_t;
 
 extern app_t g_app;

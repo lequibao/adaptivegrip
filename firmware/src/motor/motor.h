@@ -76,6 +76,19 @@ typedef struct
     float              latch_int_abs;
     float              latch_delta_fast;   /**< Dynamic load-angle estimate at the latch instant (electrical rad). */
     bool               latch_delta_valid;
+    /* Load rise before the stop (fast loop): field position and load angle the last time the load angle left
+     * the free-running band (grip.rise_start_rad, with hysteresis), evaluated against the latch instant. */
+    bool               rise_active;
+    uint32_t           rise_drop_isr;      /**< isr_count when the last start was dropped (fell back into the band). */
+    float              rise_theta_start;   /**< Applied field angle, mechanical rad. */
+    float              rise_delta_start;   /**< Load angle there, electrical rad, positive = loaded. */
+    float              rise_theta_end;     /**< Same at the first sign of the stop condition. */
+    float              rise_delta_end;
+    uint8_t            trace_flags;        /**< Reflex inputs of this period, for the contact trace. */
+    bool               latch_rise_valid;   /**< A rise was in progress when the reflex latched. */
+    float              latch_rise_travel_rad; /**< Field travel from the start to the end of the rise, mech rad. */
+    float              latch_rise_delta0;
+    float              latch_rise_delta1;
     uint32_t           latch_time_us;
     uint16_t           reflex_count;
     uint16_t           reflex_limit;

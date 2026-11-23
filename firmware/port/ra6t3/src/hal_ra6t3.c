@@ -555,6 +555,15 @@ size_t AG_HAL_RefAngleDiag(char *buf, size_t cap)
 #endif
 }
 
+uint16_t AG_HAL_RefRawCount(void)
+{
+#if defined(AG_ENCODER_QUAD_CPR)
+    return (uint16_t) R_GPT5->GTCNT;     /* the hardware counter itself: no shared state with the main loop */
+#else
+    return 0u;
+#endif
+}
+
 uint32_t AG_HAL_RefAngleStatus(void)
 {
 #if defined(AG_ENCODER_QUAD_CPR)

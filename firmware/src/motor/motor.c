@@ -6,6 +6,7 @@
 #include "motor/motor.h"
 #include "system/fault_manager.h"
 #include "math/ag_math.h"
+#include "motor/contact_trace.h"
 
 /* ------------------------------------------------------------------------------------------------ helpers */
 
@@ -106,6 +107,7 @@ void Motor_Init(motor_t *m, ag_config_t *cfg, float vbus_divider_ratio)
     m->cfg     = cfg;
     m->dt_isr  = (float) cfg->rates.current_loop_divider / (float) cfg->rates.pwm_frequency_hz;
     m->dt_tick = 1.0f / (float) cfg->rates.motion_loop_hz;
+    ContactTrace_Init(m->dt_isr);
 
     PowerStage_Init(&m->ps, cfg);
     AdcCurrent_Init(&m->adc, cfg, m->dt_isr, vbus_divider_ratio);
@@ -273,6 +275,16 @@ void Motor_TrustPosition(motor_t *m)
 
 void Motor_SetStopOnContact(motor_t *m, bool enable)
 {
+    if (enable && !m->stop_on_contact)
+    {
+        m->rise_active = false;
+        m->latch_rise_valid = false;
+        ContactTrace_Arm();
+    }
+    else if (!enable)
+    {
+        ContactTrace_Disarm();          /* no effect once the latch has happened */
+    }
     m->stop_on_contact = enable;
     m->contact_latched = false;
     m->reflex_count    = 0u;
@@ -523,6 +535,33 @@ void Motor_CurrentIsr(motor_t *m, const ag_hal_adc_frame_t *frame)
             !m->contact_latched)
         {
             float sgn = (omega_cmd >= 0.0f) ? 1.0f : -1.0f;
+            /* Load rise: remember where the field was the last time the load angle left the free-running band
+             * (upward crossing of rise_start_rad). From there to the first sign of the stop condition the field
+             * travels the growth of the load angle plus however far the object gave way while the torque built
+             * up (evaluated at the latch below). Falling back below the band drops the start, so ripple during
+             * the free approach keeps moving it forward; the moment of the drop is kept because the estimate
+             * also bounces down for a few milliseconds when the rotor hits something stiff, just before the
+             * stall is confirmed. */
+            float rise_mech = SyncField_MechAngle(&m->sf) + m->damp_offset_e / (float) m->cfg->motor.pole_pairs;
+            if (m->load.delta_fast_valid)
+            {
+                float d     = sgn * m->load.delta_fast;
+                float start = m->cfg->grip.rise_start_rad;
+                if (!m->rise_active)
+                {
+                    if (d >= start)
+                    {
+                        m->rise_active      = true;
+                        m->rise_theta_start = rise_mech;
+                        m->rise_delta_start = d;
+                    }
+                }
+                else if (d < start - 0.05f)
+                {
+                    m->rise_active   = false;
+                    m->rise_drop_isr = m->isr_count;
+                }
+            }
             /* Load path: the load angle reached its target (primary, fast). */
             bool load_hit  = m->load.delta_fast_valid &&
                              (sgn * m->load.delta_fast >= m->cfg->grip.load_angle_target_rad);
@@ -530,6 +569,15 @@ void Motor_CurrentIsr(motor_t *m, const ag_hal_adc_frame_t *frame)
              * the rotor speed dip briefly during a normal approach. */
             bool stall_hit = m->load.ratio_fast_valid &&
                              (m->load.ratio_fast < 0.7f * m->cfg->contact.bemf_ratio_threshold);
+            m->trace_flags = (uint8_t) ((load_hit ? CTRACE_F_LOAD_HIT : 0u) | (stall_hit ? CTRACE_F_STALL_HIT : 0u) |
+                                        (m->rise_active ? CTRACE_F_RISE_ACTIVE : 0u));
+            if ((m->reflex_count == 0u) && (load_hit || stall_hit))
+            {
+                /* First sign of the stop condition in this run of the debounce counter: the end of the rise. On
+                 * the stall path the estimate is no longer usable there and the target is assumed. */
+                m->rise_theta_end = rise_mech;
+                m->rise_delta_end = load_hit ? (sgn * m->load.delta_fast) : m->cfg->grip.load_angle_target_rad;
+            }
             if (load_hit)       { m->reflex_count += 3u; }
             else if (stall_hit) { m->reflex_count += 1u; }
             else if (m->reflex_count > 0u) { m->reflex_count--; }
@@ -544,6 +592,15 @@ void Motor_CurrentIsr(motor_t *m, const ag_hal_adc_frame_t *frame)
                 m->latch_delta_fast  = m->load.delta_fast;
                 m->latch_delta_valid = m->load.delta_fast_valid;
                 m->latch_time_us     = AG_HAL_TimeUs();
+                /* Usable if a rise is in progress, or was dropped within the last 20 ms (the bounce before a
+                 * stall is confirmed), and it ended above where it started. */
+                bool recent_drop = (uint32_t) (m->isr_count - m->rise_drop_isr) <= (uint32_t) (0.020f / m->dt_isr);
+                m->latch_rise_valid      = (m->rise_active || recent_drop) && (m->rise_delta_end > m->rise_delta_start);
+                m->latch_rise_travel_rad = AG_Abs(m->rise_theta_end - m->rise_theta_start);
+                m->latch_rise_delta0     = m->rise_delta_start;
+                m->latch_rise_delta1     = AG_Min(m->rise_delta_end, AG_HALF_PI);
+                m->rise_active = false;
+                ContactTrace_Latch(m->latch_time_us, sgn);
                 m->contact_latched = true;
                 m->damp_corr = 0.0f;
                 m->reflex_count = 0u;
@@ -563,6 +620,13 @@ void Motor_CurrentIsr(motor_t *m, const ag_hal_adc_frame_t *frame)
         {
             m->advance_since_stall_e = 0.0f;
         }
+        /* Contact trace: what the reflex saw this period, where the field was and where the rotor really was. */
+        ContactTrace_Sample(m->load.delta_fast, m->load.ratio_fast,
+                            SyncField_MechAngle(&m->sf) + m->damp_offset_e / (float) m->cfg->motor.pole_pairs,
+                            AG_HAL_RefRawCount(), m->reflex_count,
+                            (uint8_t) (m->trace_flags | (m->load.delta_fast_valid ? CTRACE_F_DELTA_VALID : 0u) |
+                                       (m->load.ratio_fast_valid ? CTRACE_F_RATIO_VALID : 0u)));
+        m->trace_flags = 0u;
         Motor_PublishState(m, theta_cmd, omega_cmd, false);
     }
 }

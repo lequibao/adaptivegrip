@@ -293,6 +293,42 @@ static void Gripper_EnterFault(gripper_t *g, const char *msg)
     Gripper_Enter(g, GRIPPER_FAULT, msg);
 }
 
+/**
+ * Object compliance from the approach itself. Between the load angle leaving the free-running band (d0) and
+ * reaching the stop target (d1) the field travelled latch_rise_travel_rad; the load angle growing from d0 to d1
+ * accounts for (d1 - d0) / pole_pairs of that, the rest is the object giving way. The torque rose by
+ * Kt * I * (sin d1 - sin d0) meanwhile, so travel / (I * (sin d1 - sin d0)) is Kt / k_object in mechanical rad
+ * per amp: the same quantity the standstill probe reports, measured while the estimator is still valid.
+ * A rigid object does not read zero: the estimator's lag adds field travel (speed x lag) to every reading.
+ */
+static void Gripper_DynamicCompliance(gripper_t *g)
+{
+    ag_compliance_result_t r;
+    memset(&r, 0, sizeof(r));
+    r.object_class = AG_OBJECT_UNKNOWN;
+    const motor_t *m = g->motor;
+    float i  = g->cfg->grip.approach_current_a;
+    float pp = (float) g->cfg->motor.pole_pairs;
+    if (m->latch_rise_valid && (i > 0.01f) && (pp > 0.0f))
+    {
+        float d0   = m->latch_rise_delta0;
+        float d1   = m->latch_rise_delta1;
+        float dsin = sinf(d1) - sinf(d0);
+        if (dsin > 0.05f)
+        {
+            float lead  = (d1 - d0) / pp;
+            float moved = AG_Max(0.0f, m->latch_rise_travel_rad - lead);
+            r.measured_compliance = m->latch_rise_travel_rad / (i * dsin);
+            r.relative_compliance = moved / (i * dsin);
+            r.field_stiffness     = 0.0f;
+            r.valid               = true;
+            r.object_class        = Compliance_Classify(g->cfg, r.relative_compliance, true);
+        }
+    }
+    g->status.compliance   = r;
+    g->status.object_class = r.object_class;
+}
+
 static void Gripper_EnterContact(gripper_t *g)
 {
     /* Freeze the field immediately at the approach current; the rotor keeps its (dynamic) load angle. */
@@ -320,6 +356,10 @@ static void Gripper_EnterContact(gripper_t *g)
         float seed = g->motor->load.delta_fast_valid ? AG_Abs(g->motor->load.delta_fast) : target;
         g->delta_now = AG_Clamp(seed, target - 0.1f, AG_HALF_PI);
         g->odo0 = Odo_Read(&g->ms, g->t_now_s);
+    }
+    if (g->cfg->grip.dynamic_compliance_enabled)
+    {
+        Gripper_DynamicCompliance(g);
     }
     Gripper_Enter(g, GRIPPER_CONTACT, "contact");
 }
@@ -573,6 +613,21 @@ static void Gripper_RunApproach(gripper_t *g)
 static void Gripper_RunContact(gripper_t *g)
 {
     float settle = g->cfg->grip.contact_settle_ms * 1e-3f;
+    if (g->cfg->grip.hold_after_contact)
+    {
+        /* No standstill tracking: let the rotor settle against the object, then hold the frozen field. The hold
+         * current follows the object class when adaptive hold is on, or the user's setting. */
+        if (g->t_state >= settle)
+        {
+            float hold;
+            if (g->status.user_current_a > 0.0f)       { hold = g->status.user_current_a; }
+            else if (g->cfg->grip.adaptive_hold_enabled) { hold = Adaptive_HoldCurrent(g->cfg, g->status.object_class); }
+            else                                         { hold = g->cfg->grip.grip_current_min_a; }
+            g->probe_done = true;
+            Gripper_EnterHold(g, hold, "holding");
+        }
+        return;
+    }
     if ((g->phase == 0u) && (g->t_state >= 0.6f * settle))
     {
         g->odo1 = Odo_Read(&g->ms, g->t_now_s);
@@ -797,17 +852,22 @@ static void Gripper_RunRelease(gripper_t *g)
         }
         case 1u:
         default:
-            /* Arm the reflex so the finger never grinds into the open stop if the position reference drifted. */
+            /* Arm the reflex so the finger never grinds into the open stop, or into anything else in its way,
+             * if the position reference drifted. Same rule as the approach, including its time fallback: with
+             * only the "fast enough for the back-EMF" clause a release slower than 1.5x the speed floor was
+             * never protected, and a blocked return turned the field past a stalled rotor to the end of the
+             * move (bench, 2026-11-22: 33 rad travelled of 180 commanded, nothing noticed). */
             if (!g->motor->stop_on_contact && (g->t_phase >= 0.03f) &&
                 (AG_Abs(g->ms.velocity_cmd_rad_s) >= 0.95f * gc->release_speed_rad_s) &&
-                (AG_Abs(g->ms.velocity_cmd_rad_s) * (float) g->cfg->motor.pole_pairs >= 1.5f * g->cfg->motor.bemf_speed_floor_rad_s))
+                ((AG_Abs(g->ms.velocity_cmd_rad_s) * (float) g->cfg->motor.pole_pairs >= 1.5f * g->cfg->motor.bemf_speed_floor_rad_s) ||
+                 (g->t_phase >= g->cfg->contact.minimum_close_time_ms * 1e-3f)))
             {
                 Motor_SetStopOnContact(g->motor, true);
             }
             if (Motor_ContactLatched(g->motor))
             {
                 Motor_SetStopOnContact(g->motor, false);
-                Gripper_EnterOpen(g, "open (stopped at the open stop: home required)");
+                Gripper_EnterOpen(g, "open (blocked while opening: stopped, home required)");
             }
             else if (Motor_TargetReached(g->motor))
             {

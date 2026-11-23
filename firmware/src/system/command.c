@@ -8,6 +8,7 @@
 #include "system/fault_manager.h"
 #include "hal/ag_hal.h"
 #include "math/ag_math.h"
+#include "motor/contact_trace.h"
 
 #define RESP_MAX 400u
 
@@ -182,7 +183,7 @@ static void Command_Help(void)
 {
     Command_Send("ok commands: enable disable home open close hold release status faults clear_fault ident\n"
                  "   set_current <A> set_torque <Nm> set_speed <rad/s> set_force <N> telemetry on|off|header\n"
-                 "   set <param> <value> get <param> params verify_motor verify_geometry enc [zero|scan] help\n");
+                 "   set <param> <value> get <param> params verify_motor verify_geometry enc [zero|scan] ctrace [clear] help\n");
 }
 
 static bool Command_Gripper(command_t *c, gripper_cmd_t cmd)
@@ -296,6 +297,18 @@ void Command_Execute(command_t *c, const char *input)
     else if (strcmp(cmd, "faults") == 0)       { Command_Faults(c); }
     else if (strcmp(cmd, "params") == 0)       { Command_Params(c); Command_Send("ok\n"); }
     else if (strcmp(cmd, "help") == 0)         { Command_Help(); }
+    else if (strcmp(cmd, "ctrace") == 0)
+    {
+        /* Contact traces held for tools/contact_dump.py; `ctrace clear` frees the slots. */
+        if ((argc >= 2) && (strcmp(argv[1], "clear") == 0)) { ContactTrace_Clear(); }
+        char buf[64];
+        fmt_t f;
+        Fmt_Init(&f, buf, sizeof(buf));
+        Fmt_Str(&f, "ok ctrace used=");  Fmt_UInt(&f, g_contact_trace.used);
+        Fmt_Str(&f, " of ");             Fmt_UInt(&f, CTRACE_SLOTS);
+        Fmt_Char(&f, '\n');
+        Command_Send(buf);
+    }
     else if ((strcmp(cmd, "enc") == 0) && (argc >= 2) && (strcmp(argv[1], "scan") == 0)) { ok = Command_EncScan(c); }
     else if (strcmp(cmd, "enc") == 0)          { ok = Command_Enc((argc >= 2) && (strcmp(argv[1], "zero") == 0)); }
     else if (strcmp(cmd, "verify_motor") == 0)

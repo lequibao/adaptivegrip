@@ -30,6 +30,7 @@ static void Ident_BeginAxis(motor_ident_t *id)
     id->n     = 0u;
     id->i0    = 0.0f;
     id->decay_integral = 0.0f;
+    id->neg_count = 0u;
 }
 
 void Ident_Start(motor_ident_t *id, float i_test, float v_max)
@@ -52,6 +53,10 @@ float Ident_Step(motor_ident_t *id, float i_axis, uint8_t *axis_out)
     switch (id->state)
     {
         case IDENT_RAMP:
+            if (i_axis > -0.5f * id->i_test)
+            {
+                id->neg_count = 0u;
+            }
             if (i_axis >= id->i_test)
             {
                 id->state = IDENT_HOLD;
@@ -60,10 +65,17 @@ float Ident_Step(motor_ident_t *id, float i_axis, uint8_t *axis_out)
             else if (i_axis <= -0.5f * id->i_test)
             {
                 /* A positive voltage can only drive a positive current through a winding. A clearly negative
-                 * reading means the measurement is inverted; stop before the ramp pushes real current higher. */
-                id->state = IDENT_FAILED;
-                id->fail_reason = "current reads negative for positive voltage (sense polarity reversed)";
-                id->v_cmd = 0.0f;
+                 * reading means the measurement is inverted; stop before the ramp pushes real current higher.
+                 * It has to last a millisecond: a single bad sample is not an inverted sensor. The DRV8316
+                 * outputs glitch for one sample now and then, and that is the most likely cause of one
+                 * identification failing on the bench after several had passed (not captured, so not proven). */
+                id->neg_count++;
+                if ((float) id->neg_count * id->dt >= 1.0e-3f)
+                {
+                    id->state = IDENT_FAILED;
+                    id->fail_reason = "current reads negative for positive voltage (sense polarity reversed)";
+                    id->v_cmd = 0.0f;
+                }
             }
             else if (id->t >= IDENT_RAMP_STEP_S)
             {

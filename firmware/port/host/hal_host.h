@@ -16,6 +16,10 @@ extern "C" {
 void HostHal_AttachSim(sim_motor_t *sim);
 /** Reference encoder on the simulated shaft: fitted or not, and its counting direction (+1 / -1). */
 void HostHal_SetRefAngle(bool fitted, float direction);
+/** User button level seen by the application. */
+void HostHal_SetButton(bool pressed);
+/** State of a board LED as the application last set it. */
+bool HostHal_Led(uint8_t index);
 /** Run N PWM periods: plant step -> ADC frame -> current ISR (per divider) -> tick ISR (per tick period). */
 void HostHal_RunPeriods(uint32_t periods);
 /** Run for a number of simulated milliseconds. */

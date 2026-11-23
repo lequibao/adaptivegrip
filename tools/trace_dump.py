@@ -115,9 +115,10 @@ def main():
                pins & 1, (pins >> 1) & 1, (pins >> 2) & 1, (pins >> 3) & 1, "up" if pins & 16 else "down", mark))
     if args.csv:
         with open(args.csv, "w") as handle:
-            handle.write("sample,vu,vv,vw,iu,iv,iw,du,dv,dw\n")
-            for number, volts, amps, duty in rows:
-                handle.write("%d,%s\n" % (number, ",".join("%.4f" % x for x in volts + amps + duty)))
+            handle.write("sample,vu,vv,vw,iu,iv,iw,du,dv,dw,vbus,pins\n")
+            for number, volts, amps, duty, vbus_raw, pins in rows:
+                handle.write("%d,%s,%.3f,%d\n" % (number, ",".join("%.4f" % x for x in volts + amps + duty),
+                                                 vbus_raw * 3.3 / 4095.0 * 11.0, pins))
 
 
 if __name__ == "__main__":

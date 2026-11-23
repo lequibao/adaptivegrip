@@ -102,7 +102,10 @@ size_t AG_HAL_UartRead(uint8_t *data, size_t len)
 size_t AG_HAL_UartTxFree(void) { return Ring_Free(s_tx_head, s_tx_tail); }
 
 void AG_HAL_LedSet(uint8_t index, bool on) { if (index < 2u) { s_led[index] = on; } }
-bool AG_HAL_ButtonPressed(void) { return false; }
+static bool s_button;
+bool HostHal_Led(uint8_t index) { return (index < 2u) ? s_led[index] : false; }
+void HostHal_SetButton(bool pressed) { s_button = pressed; }
+bool AG_HAL_ButtonPressed(void) { return s_button; }
 void AG_HAL_DebugDac(uint8_t channel, float value_0_to_1) { (void) channel; (void) value_0_to_1; }
 uint32_t AG_HAL_EnterCritical(void) { return 0u; }
 void AG_HAL_ExitCritical(uint32_t key) { (void) key; }
@@ -127,6 +130,12 @@ bool AG_HAL_RefAngleRead(float *angle_rad)
 }
 
 size_t AG_HAL_RefAngleDiag(char *buf, size_t cap) { if (cap > 0u) { buf[0] = '\0'; } return 0u; }
+
+uint16_t AG_HAL_RefRawCount(void)
+{
+    if ((s_sim == NULL) || !s_ref_fitted) { return 0u; }
+    return (uint16_t) (int32_t) (s_ref_dir * s_sim->theta_m * (4096.0f / AG_TWO_PI));
+}
 
 uint32_t AG_HAL_RefAngleStatus(void)
 {

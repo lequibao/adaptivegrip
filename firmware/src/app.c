@@ -4,6 +4,7 @@
  */
 #include <string.h>
 #include "app.h"
+#include "system/fmt.h"
 #include "system/fault_manager.h"
 #include "hal/ag_hal.h"
 
@@ -72,11 +73,89 @@ void App_Init(void)
     Telemetry_RequestHeader(&g_app.telemetry);
 }
 
+/**
+ * One-button operation, for running the gripper without a console: each press of the user button does the next
+ * sensible thing for the current state.
+ *   DISABLED -> enable        OPEN -> close        FAULT -> clear_fault
+ *   anything in motion or holding (homing, approach, contact, grip, hold) -> release
+ * Debounced over 30 ms; acts on the press, not on the release.
+ */
+static void App_Button(uint32_t now_ms)
+{
+    bool raw = AG_HAL_ButtonPressed();
+    if (raw != g_app.button_raw)
+    {
+        g_app.button_raw       = raw;
+        g_app.button_change_ms = now_ms;
+        return;
+    }
+    if ((raw == g_app.button_state) || ((uint32_t) (now_ms - g_app.button_change_ms) < 30u))
+    {
+        return;
+    }
+    g_app.button_state = raw;
+    if (!raw)
+    {
+        return;
+    }
+    gripper_cmd_t cmd;
+    switch (Gripper_Status(&g_app.gripper)->state)
+    {
+        case GRIPPER_DISABLED: cmd = GRIPPER_CMD_ENABLE;      break;
+        case GRIPPER_OPEN:     cmd = GRIPPER_CMD_CLOSE;       break;
+        case GRIPPER_FAULT:    cmd = GRIPPER_CMD_CLEAR_FAULT; break;
+        default:               cmd = GRIPPER_CMD_RELEASE;     break;
+    }
+    (void) Gripper_Command(&g_app.gripper, cmd);
+}
+
+/**
+ * One line per gripper state change, between the CSV telemetry lines and marked with '#' so that log readers can
+ * tell them apart:  # <t_ms> <STATE> <message>   and, on entering CONTACT, the raw load-rise measurement.
+ */
+static void App_Events(uint32_t now_ms)
+{
+    const gripper_status_t *gs = Gripper_Status(&g_app.gripper);
+    if (gs->state == g_app.last_state)
+    {
+        return;
+    }
+    g_app.last_state = gs->state;
+
+    char  line[200];
+    fmt_t f;
+    Fmt_Init(&f, line, sizeof(line));
+    Fmt_Str(&f, "# ");
+    Fmt_UInt(&f, now_ms);
+    Fmt_Char(&f, ' ');
+    Fmt_Str(&f, Gripper_StateName(gs->state));
+    Fmt_Char(&f, ' ');
+    Fmt_Str(&f, (gs->message != NULL) ? gs->message : "");
+    if (gs->state == GRIPPER_CONTACT)
+    {
+        const motor_t *m = &g_app.motor;
+        Fmt_Str(&f, " rise_valid=");   Fmt_UInt(&f, m->latch_rise_valid ? 1u : 0u);
+        Fmt_Str(&f, " travel_rad=");   Fmt_Float(&f, m->latch_rise_travel_rad, 4);
+        Fmt_Str(&f, " d0=");           Fmt_Float(&f, m->latch_rise_delta0, 3);
+        Fmt_Str(&f, " d1=");           Fmt_Float(&f, m->latch_rise_delta1, 3);
+        Fmt_Str(&f, " raw_rad_per_a="); Fmt_Float(&f, gs->compliance.measured_compliance, 3);
+        Fmt_Str(&f, " object_rad_per_a="); Fmt_Float(&f, gs->compliance.relative_compliance, 3);
+        Fmt_Str(&f, " class=");        Fmt_Str(&f, Compliance_ClassName(gs->object_class));
+    }
+    Fmt_Char(&f, '\n');
+    if (!f.overflow && (AG_HAL_UartTxFree() >= f.len))
+    {
+        AG_HAL_UartWrite((const uint8_t *) line, f.len);
+    }
+}
+
 void App_Step(void)
 {
     Command_Poll(&g_app.command);
 
     uint32_t now_ms = AG_HAL_TimeUs() / 1000u;
+    App_Button(now_ms);
+    App_Events(now_ms);
 
     /* Reference encoder, 100 Hz: one short bus transaction, results only go to telemetry and `enc`. */
     if ((uint32_t) (now_ms - g_app.ref_last_ms) >= 10u)
@@ -97,9 +176,23 @@ void App_Step(void)
         Telemetry_Emit(&g_app.telemetry, &g_app.gripper, now_ms);
     }
 
-    /* LED1: heartbeat (fast when enabled). LED2: fault. */
+    /* LED1: steady while closing or gripping (approach, contact, grip, hold), otherwise a heartbeat that is fast
+     * when the stage is enabled and slow when it is not. On a bare motor closing and opening look the same, so
+     * this is the only way to tell them apart without a console. LED2: fault. */
+    gripper_state_t gstate = Gripper_Status(&g_app.gripper)->state;
+    bool gripping = (gstate == GRIPPER_APPROACH) || (gstate == GRIPPER_CONTACT) ||
+                    (gstate == GRIPPER_GRIP) || (gstate == GRIPPER_HOLD);
     uint32_t period = Motor_IsEnabled(&g_app.motor) ? 150u : 600u;
-    if ((uint32_t) (now_ms - g_app.heartbeat_last_ms) >= period)
+    if (gripping)
+    {
+        if (!g_app.led_state)
+        {
+            g_app.led_state = true;
+            AG_HAL_LedSet(0u, true);
+        }
+        g_app.heartbeat_last_ms = now_ms;
+    }
+    else if ((uint32_t) (now_ms - g_app.heartbeat_last_ms) >= period)
     {
         g_app.heartbeat_last_ms = now_ms;
         g_app.led_state = !g_app.led_state;
