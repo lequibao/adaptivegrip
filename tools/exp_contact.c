@@ -28,7 +28,6 @@ int main(int argc, char **argv)
     s_cfg.motor.kt_nm_per_a = 0.165f;
     s_cfg.motor.params_verified = true;
     s_cfg.motor.flux_linkage_wb = 0.0f;
-    s_cfg.control.observer_gamma = 0.0f;
     s_cfg.current_sense.shunt_power_rating_w = 1.0f;
     Config_Derive(&s_cfg);
 
@@ -87,9 +86,8 @@ int main(int argc, char **argv)
         Motor_Snapshot(&s_motor, &ms);
         if (ms_i % 5 == 0)
         {
-            printf("probe,%d,%.4f,%.4f,%.3f,%.3f,%.5f,%.5f\n", ms_i, (double) s_sim.theta_m, (double) (s_sim.theta_m - p.object_angle),
-                   (double) Sim_LoadAngle(&s_sim, ms.angle_cmd_rad), (double) ms.i_dq.x,
-                   (double) ms.load.bemf_int_q_vs, (double) ms.load.bemf_int_d_vs);
+            printf("hold,%d,%.4f,%.4f,%.3f,%.3f\n", ms_i, (double) s_sim.theta_m, (double) (s_sim.theta_m - p.object_angle),
+                   (double) Sim_LoadAngle(&s_sim, ms.angle_cmd_rad), (double) ms.i_dq.x);
         }
     }
     return 0;

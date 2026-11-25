@@ -243,18 +243,18 @@ back-off angle is `homing_backoff_rad`.
 ## 6. Contact detection (Phase 7)
 
 `close` against a rigid block at the default approach (3 rad/s, 0.6 A). The telemetry should show the state
-sequence APPROACH → CONTACT → GRIP → HOLD within ~0.3 s of the finger touching, `contact` = 1, and the reported
+sequence APPROACH → CONTACT → HOLD within ~0.3 s of the finger touching, `contact` = 1, and the reported
 contact angle within one load angle of the true position. Tune with `set load_thr`, `set bemf_thr`, `set conf_thr`,
 `set approach_v`, `set approach_i`. If the rotor slips poles at impact, lower the approach speed or raise the
 current (the reflex needs about 3 ms).
 
 ## 7. Hold and compliance (Phases 8/9)
 
-Grip foam, a plastic bottle and a steel block: `status` reports `object=` and `compliance=` (object-only, rad per A).
-Expected ordering soft > medium > rigid; the thresholds `soft_thr` / `rigid_thr` are in rad/A (Kt / k_object).
-Friction in the pivot biases results toward "stiffer"; the firmware subtracts the free-running load measured during
-the approach. The standstill load-angle tracker is accurate to about ±0.3 rad electrical (seed uncertainty at the
-freeze); the odometer steps themselves are accurate to ~0.02 rad.
+Grip a soft and a rigid object: `status` reports `object=` and `compliance=` (rad per A at the motor, with the
+mechanism's own give in it). Expected ordering soft > medium > rigid; the limits `soft_thr` / `rigid_thr` are in
+the same unit and belong to the mechanism (section 1d for the finger). The reading is taken during the approach,
+from the load rise before the stop; nothing is measured while holding, and `set_current` during a hold changes
+the current only.
 
 ## 8. Faults
 

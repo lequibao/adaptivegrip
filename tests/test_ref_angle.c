@@ -22,7 +22,6 @@ static void Setup(void)
     s_cfg.motor.kt_nm_per_a = 0.105f;
     s_cfg.motor.params_verified = true;
     s_cfg.motor.flux_linkage_wb = 0.0f;
-    s_cfg.control.observer_gamma = 0.0f;
     s_cfg.current_sense.shunt_power_rating_w = 1.0f;
     Config_Derive(&s_cfg);
 

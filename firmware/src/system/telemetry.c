@@ -87,14 +87,14 @@ void Telemetry_Emit(telemetry_t *t, const gripper_t *g, uint32_t time_ms)
     Telemetry_Field(&f, ms->load.torque_valid ? ms->load.estimated_torque_nm : 0.0f, 4);
     Telemetry_Field(&f, gs->force.relative_load, 3);
     Telemetry_Field(&f, ms->load.contact_confidence, 2);
-    Fmt_UInt(&f, (gs->state == GRIPPER_CONTACT || gs->state == GRIPPER_GRIP || gs->state == GRIPPER_HOLD) ? 1u : 0u);
+    Fmt_UInt(&f, (gs->state == GRIPPER_CONTACT || gs->state == GRIPPER_HOLD) ? 1u : 0u);
     Fmt_Char(&f, ',');
     Fmt_Str(&f, Compliance_ClassName(gs->object_class)); Fmt_Char(&f, ',');
     Fmt_Hex(&f, gs->faults); Fmt_Char(&f, ',');
     Telemetry_Field(&f, ms->load.load_angle_valid ? ms->load.load_angle_rad : 0.0f, 3);
     Telemetry_Field(&f, ms->load.bemf_ratio, 3);
     Telemetry_Field(&f, ms->load.bemf_mag_v, 3);
-    Fmt_UInt(&f, ms->observer_locked ? 1u : 0u); Fmt_Char(&f, ',');
+    Fmt_UInt(&f, 0u); Fmt_Char(&f, ',');           /* obs_lock: column kept for the tools, always 0 */
     Telemetry_Field(&f, ms->vbus_v, 2);
     Telemetry_Field(&f, ms->current_target_a, 3);
     Fmt_UInt(&f, ms->position_trusted ? 1u : 0u);

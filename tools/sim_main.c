@@ -40,7 +40,6 @@ int main(int argc, char **argv)
     g_app.cfg.motor.kt_nm_per_a = kt;
     g_app.cfg.motor.params_verified = true;
     g_app.cfg.motor.flux_linkage_wb = 0.0f;
-    g_app.cfg.control.observer_gamma = 0.0f;
     g_app.cfg.current_sense.shunt_power_rating_w = 1.0f;
     g_app.cfg.mechanics.geometry_verified = true;
     g_app.cfg.mechanics.finger_max_angle_rad = 1.5f;

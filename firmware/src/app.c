@@ -213,13 +213,12 @@ void App_Step(void)
         Telemetry_Emit(&g_app.telemetry, &g_app.gripper, now_ms);
     }
 
-    /* LED1: steady while closing or gripping (approach, contact, grip, hold), otherwise a heartbeat that is fast
+    /* LED1: steady while closing or gripping (approach, contact, hold), otherwise a heartbeat that is fast
      * when the stage is enabled and slow when it is not. On a bare motor closing and opening look the same, so
      * this is the only way to tell them apart without a console. LED2: the verdict on the object held, or a
      * fault (App_VerdictLed). */
     gripper_state_t gstate = Gripper_Status(&g_app.gripper)->state;
-    bool gripping = (gstate == GRIPPER_APPROACH) || (gstate == GRIPPER_CONTACT) ||
-                    (gstate == GRIPPER_GRIP) || (gstate == GRIPPER_HOLD);
+    bool gripping = (gstate == GRIPPER_APPROACH) || (gstate == GRIPPER_CONTACT) || (gstate == GRIPPER_HOLD);
     uint32_t period = Motor_IsEnabled(&g_app.motor) ? 150u : 600u;
     if (gripping)
     {

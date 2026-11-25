@@ -1,7 +1,7 @@
 /**
  * @file sync_field.h
  * @brief Synchronous field reference generator: the open-loop (I/f) angle and current references
- *        used by both motor types for align, approach, homing, grip hold and the compliance probe.
+ *        used for align, approach, homing and grip hold.
  *
  * Split between two rates:
  *  - SyncField_Tick()     at the motion-loop rate (1 kHz): trapezoidal profile -> commanded mechanical velocity.

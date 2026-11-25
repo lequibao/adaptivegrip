@@ -3,10 +3,9 @@
  * @brief Motor facade used by the gripper layer.
  *
  * A three-phase motor is driven with a synchronous I/f field for approach and hold: current-regulated in the
- * rotating commanded frame, open-loop positioning, current hold, back-EMF load and stall estimation. An optional
- * sensorless closed loop (flux observer + PLL) can take over at speed and hand back to the synchronous drive
- * when the speed collapses (contact); it is experimental and off by default. Hall/encoder feedback modes are
- * accepted by the configuration but not wired to hardware in this project.
+ * rotating commanded frame, open-loop positioning, current hold, back-EMF load and stall estimation. There is no
+ * rotor-angle feedback of any kind: a flux observer with a sensorless closed loop was in here until 2026-11-25
+ * and was never used on the bench motor.
  *
  * Everything time critical runs in Motor_CurrentIsr() (called by the HAL from the ADC-complete interrupt) and
  * Motor_Tick() (motion-loop rate). The gripper reads a snapshot (Motor_Snapshot) and issues commands; commands
@@ -22,7 +21,6 @@
 #include "drivers/adc_current.h"
 #include "motor/sync_field.h"
 #include "motor/foc.h"
-#include "motor/sensorless_observer.h"
 #include "motor/motor_load.h"
 #include "motor/motor_ident.h"
 #include "motor/friction_map.h"
@@ -47,17 +45,12 @@ typedef struct
     adc_current_t      adc;
     sync_field_t       sf;
     foc_t              foc;
-    flux_observer_t    obs;
     motor_load_t       load;
     motor_ident_t      ident;
-    ag_pi_t            speed_pi;
     volatile motor_mode_t mode;
     volatile motor_seq_t  seq;
     uint16_t           cal_settle;         /**< Samples still to discard before the offset average starts. */
-    bool               closed_loop_allowed;
-    bool               in_closed_loop;
     float              current_cap;        /**< Effective current ceiling (config, shunt, unverified cap). */
-    float              iq_cmd;             /**< Closed-loop torque current reference. */
     float              align_timer_s;
     float              over_rated_s;
     ag_lpf_t           i2_filter;
@@ -71,9 +64,6 @@ typedef struct
     uint16_t           saturated_ticks;
     bool               stop_on_contact;    /**< Fast-loop reflex: freeze the field when contact is detected. */
     volatile bool      contact_latched;    /**< Set by the reflex; read and cleared by the gripper. */
-    float              latch_int_d;        /**< Flux odometer at the latch instant (V*s): start of the relaxation. */
-    float              latch_int_q;
-    float              latch_int_abs;
     float              latch_delta_fast;   /**< Dynamic load-angle estimate at the latch instant (electrical rad). */
     bool               latch_delta_valid;
     /* Load rise before the stop (fast loop): field position and load angle the last time the load angle left
@@ -107,12 +97,9 @@ typedef struct
     uint32_t           latch_time_us;
     uint16_t           reflex_count;
     uint16_t           reflex_limit;
-    float              closed_loop_holdoff_s; /**< Time left before closed loop may be re-entered after a handback. */
     ag_lpf_t           damp_lpf;           /**< Slow average of the load angle (removes the steady operating point). */
     float              damp_corr;          /**< Last field-speed correction (electrical rad/s). */
     float              damp_offset_e;      /**< Accumulated field offset from damping (bounded, electrical rad). */
-    uint32_t           handover_count;     /**< Diagnostics: open-loop -> closed-loop transitions. */
-    uint32_t           handback_count;
     motor_state_t      state;              /**< Written by the ISR. */
 } motor_t;
 
@@ -131,7 +118,7 @@ bool  Motor_AlignDone(const motor_t *m);
 
 /** Synchronous trapezoidal move of the mechanical angle. */
 void  Motor_MoveTo(motor_t *m, float mech_angle, float vmax, float amax, float current_a);
-/** Synchronous constant-velocity run (approach / homing / probe). */
+/** Synchronous constant-velocity run (approach / homing). */
 void  Motor_RunVelocity(motor_t *m, float vel, float amax, float current_a);
 /** Freeze the field where it is and regulate the current magnitude (ramped). */
 void  Motor_Hold(motor_t *m, float current_a, float ramp_a_per_s);
@@ -141,8 +128,6 @@ void  Motor_Stop(motor_t *m);
 void  Motor_Idle(motor_t *m);
 /** Redefine the mechanical angle reference (homing). */
 void  Motor_SetMechAngle(motor_t *m, float mech_angle);
-/** Allow the BLDC sensorless closed loop to take over when the observer locks. */
-void  Motor_SetClosedLoopAllowed(motor_t *m, bool allow);
 /** Start R/L identification; completes on its own, then returns to IDLE. */
 void  Motor_StartIdent(motor_t *m, float i_test);
 bool  Motor_IdentDone(const motor_t *m);

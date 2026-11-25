@@ -4,7 +4,7 @@
  *        finger pushes into, an open-side hard stop, and the current-sense and ADC chain.
  *
  * Used by the host HAL to close the loop around the real firmware core so that the whole control chain
- * (current loops, synchronous drive, observers, contact detection, compliance probe, state machine) can be
+ * (current loops, synchronous drive, contact detection, verdict on the object, state machine) can be
  * exercised and regression tested without hardware. The model is intentionally simple: linear magnetics,
  * sinusoidal back-EMF, viscous + Coulomb friction, optional detent torque. It is a development aid; nothing
  * here is a substitute for the measurements listed in docs/bringup.md.

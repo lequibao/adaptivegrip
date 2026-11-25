@@ -60,7 +60,6 @@ static const param_desc_t s_params[] =
     PARAM("hold_rigid",      grip.hold_current_rigid_a,            "A"),
     PARAM("homing_i",        grip.homing_current_a,                "A"),
     PARAM("homing_v",        grip.homing_speed_rad_s,              "rad/s"),
-    PARAM("probe_di",        grip.compliance_probe_delta_a,        "A"),
     PARAM("soft_thr",        grip.compliance_soft_threshold,       "rad/A"),
     PARAM("rigid_thr",       grip.compliance_rigid_threshold,      "rad/A"),
     PARAM("load_thr",        contact.load_threshold,               "-"),
@@ -69,8 +68,6 @@ static const param_desc_t s_params[] =
     PARAM("min_close_ms",    contact.minimum_close_time_ms,        "ms"),
     PARAM("debounce_ms",     contact.contact_debounce_ms,          "ms"),
     PARAM("i_bw_hz",         control.current_bandwidth_hz,         "Hz"),
-    PARAM("pll_hz",          control.pll_bandwidth_hz,             "Hz"),
-    PARAM("switch_w",        control.sensorless_switch_speed_rad_s,"rad/s"),
     PARAM("align_i",         control.align_current_a,              "A"),
     PARAM("idle_i",          grip.idle_current_a,                  "A"),
     PARAM("release_i",       grip.release_current_a,               "A"),
@@ -124,7 +121,6 @@ static void Command_Status(command_t *c)
     Fmt_Str(&f, " load_angle=");     Fmt_Float(&f, ms->load.load_angle_rad, 3);
     Fmt_Str(&f, " angle_valid=");    Fmt_UInt(&f, ms->load.load_angle_valid ? 1u : 0u);
     Fmt_Str(&f, " bemf_ratio=");     Fmt_Float(&f, ms->load.bemf_ratio, 2);
-    Fmt_Str(&f, " obs_lock=");       Fmt_UInt(&f, ms->observer_locked ? 1u : 0u);
     Fmt_Str(&f, " object=");         Fmt_Str(&f, Compliance_ClassName(gs->object_class));
     Fmt_Str(&f, " compliance=");     Fmt_Float(&f, gs->compliance.relative_compliance, 4);
     Fmt_Str(&f, " hold_i=");         Fmt_Float(&f, gs->hold_current_a, 3);
@@ -498,7 +494,6 @@ void Command_Execute(command_t *c, const char *input)
             if (strcmp(argv[1], "motor_kt") == 0)
             {
                 c->cfg->motor.flux_linkage_wb = 0.0f;
-                c->cfg->control.observer_gamma = 0.0f;
             }
             Config_Derive(c->cfg);
             uint32_t unknowns;

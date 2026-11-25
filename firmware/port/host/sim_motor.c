@@ -66,11 +66,9 @@ void Sim_ReferenceMotor(ag_config_t *cfg)
     cfg->motor.resistance_uncertainty      = 0.1f;
     cfg->motor.flux_linkage_wb             = 0.0f;     /* from Kt, in Config_Derive */
     cfg->grip.approach_speed_rad_s         = 3.0f;
-    cfg->control.sensorless_switch_speed_rad_s = 60.0f;
     cfg->control.sync_damping_gain         = 300.0f;   /* ~0.2 damping ratio for this rotor at 0.5 A */
     cfg->control.current_kp                = 0.0f;     /* derived again from the new R and L */
     cfg->control.current_ki                = 0.0f;
-    cfg->control.observer_gamma            = 0.0f;
     Config_Derive(cfg);
 }
 

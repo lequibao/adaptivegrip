@@ -2,14 +2,10 @@
  * @file gripper.c
  * @brief See gripper.h.
  *
- * Standstill load-angle tracking
- * ------------------------------
- * Back-EMF based estimates vanish when the rotor stops, so after the approach has frozen the field the gripper
- * tracks the load angle incrementally with the flux odometer (odometer.h): starting from the last dynamic
- * estimate, every rotor movement caused by a field step or a current change is measured as a flux-vector
- * displacement and added to or subtracted from the tracked angle. Loading is then done quasi-statically: the
- * field is advanced in small steps until the tracked load angle reaches the configured target, whatever the
- * object stiffness. The grip torque follows as Kt * I * sin(delta).
+ * After the contact stop the field stays frozen and the hold current is chosen by object class; nothing is
+ * measured at standstill. Tracking the load angle there (a flux odometer, loading in field steps, a compliance
+ * probe by current step) was tried and removed on 2026-11-25: the motor's flux linkage is too small against
+ * the driver's voltage error for it (engineering log, 2026-11-22).
  */
 #include <string.h>
 #include "gripper/gripper.h"
@@ -18,24 +14,6 @@
 #include "motor/contact_trace.h"
 
 #define FAST_RAMP        1.0e6f
-#define LOAD_STEP_MIN_E  0.15f
-#define LOAD_STEP_MAX_E  0.50f
-#define LOAD_STEP_SOFT_E 1.20f     /* larger steps while the rotor keeps following (soft object) */
-#define LOAD_STEPS_MAX   60u
-#define LOAD_TOL_E       0.05f
-#define DELTA_MAX_E      (AG_HALF_PI + 0.3f)
-
-/* GRIP sub-phases */
-enum
-{
-    GRIP_PHASE_LOAD_DECIDE = 0,
-    GRIP_PHASE_LOAD_MOVE,
-    GRIP_PHASE_LOAD_BIAS,
-    GRIP_PHASE_RAMP,
-    GRIP_PHASE_PROBE,
-    GRIP_PHASE_DECIDE_HOLD,
-    GRIP_PHASE_RELOAD_RELAX
-};
 
 /* ------------------------------------------------------------------------------------------------ helpers */
 
@@ -101,17 +79,6 @@ static bool Gripper_ReflexReady(const gripper_t *g, float target_speed)
            (!can_be_fast && (g->t_state >= g->cfg->contact.minimum_close_time_ms * 1e-3f));
 }
 
-static float Gripper_GripTarget(const gripper_t *g)
-{
-    float a = (g->status.user_current_a > 0.0f) ? g->status.user_current_a : g->cfg->grip.grip_current_min_a;
-    return AG_Clamp(a, 0.0f, g->cfg->grip.grip_current_max_a);
-}
-
-static bool Gripper_FingerAtLimit(const gripper_t *g)
-{
-    return Gripper_FingerAngle(g, g->ms.mech_angle_cmd_rad) >= g->cfg->mechanics.finger_max_angle_rad;
-}
-
 static void Gripper_CaptureContact(gripper_t *g)
 {
     const motor_state_t *ms = &g->ms;
@@ -122,15 +89,6 @@ static void Gripper_CaptureContact(gripper_t *g)
     g->status.contact_torque_nm        = ms->load.torque_valid ? ms->load.estimated_torque_nm : 0.0f;
     g->status.contact_bemf_ratio       = ms->load.bemf_ratio;
     g->status.contact_load_angle_rad   = g->motor->load.delta_fast;
-}
-
-/** Measure the rotor motion since @p from (odometer) with the bias taken from the quiet interval bias_a..bias_b. */
-static float Gripper_OdoMotion(const gripper_t *g, const odo_t *from, const odo_t *to, const odo_t *bias_a, const odo_t *bias_b)
-{
-    float bd, bq;
-    bool sat;
-    Odo_Bias(bias_a, bias_b, &bd, &bq);
-    return Odo_DeltaE(from, to, bd, bq, g->cfg->motor.flux_linkage_wb, &sat);
 }
 
 static void Gripper_UpdateGripEstimates(gripper_t *g)
@@ -158,13 +116,9 @@ void Gripper_Init(gripper_t *g, ag_config_t *cfg, motor_t *motor, float dt)
     g->state = GRIPPER_DISABLED;
     g->prev_state = GRIPPER_DISABLED;
     Contact_Init(&g->contact, cfg, dt);
-    Compliance_Init(&g->comp, cfg, dt);
-    Adaptive_SlipInit(&g->slip, cfg, dt);
     g->status.object_class = AG_OBJECT_UNKNOWN;
     g->status.message = "boot";
     g->pending = GRIPPER_CMD_NONE;
-    g->reload_sign = 1.0f;
-    AG_LPF_Init(&g->friction_filter, 3.0f, dt);
 }
 
 bool Gripper_SensingBlind(const gripper_t *g, gripper_cmd_t cmd)
@@ -201,8 +155,8 @@ bool Gripper_Command(gripper_t *g, gripper_cmd_t cmd)
         case GRIPPER_CMD_HOLD:        ok = (g->state == GRIPPER_APPROACH) || (g->state == GRIPPER_HOLD); break;
         case GRIPPER_CMD_OPEN:
         case GRIPPER_CMD_RELEASE:
-            ok = (g->state == GRIPPER_APPROACH) || (g->state == GRIPPER_CONTACT) || (g->state == GRIPPER_GRIP) ||
-                 (g->state == GRIPPER_HOLD) || (g->state == GRIPPER_HOMING) || (g->state == GRIPPER_OPEN);
+            ok = (g->state == GRIPPER_APPROACH) || (g->state == GRIPPER_CONTACT) || (g->state == GRIPPER_HOLD) ||
+                 (g->state == GRIPPER_HOMING) || (g->state == GRIPPER_OPEN);
             break;
         default: ok = false; break;
     }
@@ -222,19 +176,10 @@ bool Gripper_SetCurrent(gripper_t *g, float amps)
     g->status.user_current_a = amps;
     if ((g->state == GRIPPER_HOLD) && (amps > 0.0f))
     {
-        float old = g->status.hold_current_a;
+        /* The field stays frozen and only the current changes. */
         g->status.hold_current_a = amps;
         Motor_Hold(g->motor, amps, g->cfg->grip.grip_ramp_a_per_s);
         g->hold_relax_at_s = g->t_state + g->cfg->grip.hold_relax_s;      /* a new current gets its own time */
-        /* The rotor relaxes toward (or away from) the field when the current changes: track it and re-load.
-         * Not in the stop-and-hold mode: that mode exists because the quasi-static loading cannot be trusted on
-         * the motor it is used with, so there the field stays frozen and only the current changes. (Without
-         * this a `set_current` during a hold left HOLD for the re-load phases [bench 2026-11-22].) */
-        if (!g->cfg->grip.hold_after_contact && (AG_Abs(amps - old) > 0.02f))
-        {
-            g->reload_sign      = (amps > old) ? 1.0f : -1.0f;
-            g->reload_requested = true;
-        }
     }
     return true;
 }
@@ -320,7 +265,6 @@ static void Gripper_StartApproach(gripper_t *g)
     const ag_grip_cfg_t *gc = &g->cfg->grip;
     float dir = g->cfg->mechanics.closing_direction;
     Contact_Start(&g->contact, g->ms.mech_angle_cmd_rad);
-    Motor_SetClosedLoopAllowed(g->motor, g->cfg->control.closed_loop_approach);
     Motor_SetStopOnContact(g->motor, false);   /* armed once the drive is up to speed (RunApproach) */
     /* Phase 0: bring the current up to the approach level with the field standing still; the move starts in
      * RunApproach once it is there. Starting both together left a mechanism with static friction behind:
@@ -353,10 +297,6 @@ static void Gripper_StartApproach(gripper_t *g)
     g->status.no_object = false;
     g->status.object_class = AG_OBJECT_UNKNOWN;
     g->status.compliance.valid = false;
-    g->probe_done = false;
-    g->status.load_steps = 0u;
-    AG_LPF_Reset(&g->friction_filter, 0.0f);
-    g->friction_est_nm = 0.0f;
     Gripper_Enter(g, GRIPPER_APPROACH, g->learning ? "learning the mechanism (jaws must be empty)" : "approach");
 }
 
@@ -365,7 +305,6 @@ static void Gripper_StartHoming(gripper_t *g)
     const ag_grip_cfg_t *gc = &g->cfg->grip;
     float dir = -g->cfg->mechanics.closing_direction;
     Contact_Start(&g->contact, g->ms.mech_angle_cmd_rad);
-    Motor_SetClosedLoopAllowed(g->motor, false);
     Motor_SetStopOnContact(g->motor, false);
     Motor_RunVelocity(g->motor, dir * gc->homing_speed_rad_s, gc->approach_accel_rad_s2, gc->homing_current_a);
     Gripper_Enter(g, GRIPPER_HOMING, "homing");
@@ -378,18 +317,15 @@ static float Gripper_ReleaseCurrent(const gripper_t *g)
 
 static void Gripper_StartRelease(gripper_t *g, const char *msg)
 {
-    Motor_SetClosedLoopAllowed(g->motor, false);
     Motor_SetStopOnContact(g->motor, false);
     Contact_Stop(&g->contact);
     /* Phase 0: bring the current to the level of the opening move before moving. */
     Motor_Hold(g->motor, Gripper_ReleaseCurrent(g), 2.0f * g->cfg->grip.grip_ramp_a_per_s);
-    g->reload_requested = false;
     Gripper_Enter(g, GRIPPER_RELEASE, msg);
 }
 
 static void Gripper_EnterOpen(gripper_t *g, const char *msg)
 {
-    Motor_SetClosedLoopAllowed(g->motor, false);
     Motor_SetStopOnContact(g->motor, false);
     Contact_Stop(&g->contact);
     Motor_Hold(g->motor, g->cfg->grip.idle_current_a, g->cfg->grip.grip_ramp_a_per_s);
@@ -410,7 +346,7 @@ static void Gripper_EnterFault(gripper_t *g, const char *msg)
  * reaching the stop target (d1) the field travelled latch_rise_travel_rad; the load angle growing from d0 to d1
  * accounts for (d1 - d0) / pole_pairs of that, the rest is the object giving way. The torque rose by
  * Kt * I * (sin d1 - sin d0) meanwhile, so travel / (I * (sin d1 - sin d0)) is Kt / k_object in mechanical rad
- * per amp: the same quantity the standstill probe reports, measured while the estimator is still valid.
+ * per amp, measured while the estimator is still valid.
  * A rigid object does not read zero: the estimator's lag adds field travel (speed x lag) to every reading.
  */
 static void Gripper_DynamicCompliance(gripper_t *g, bool latched)
@@ -465,42 +401,26 @@ static void Gripper_EnterContact(gripper_t *g)
     /* Whether the fast loop latched this contact must be read first: disarming the reflex clears the flag. */
     bool latched = Motor_ContactLatched(g->motor);
     /* Freeze the field immediately at the approach current; the rotor keeps its (dynamic) load angle. */
-    Motor_SetClosedLoopAllowed(g->motor, false);
     Motor_SetStopOnContact(g->motor, false);
     Motor_Hold(g->motor, g->cfg->grip.approach_current_a, FAST_RAMP);
-    g->loaded_current_a = g->cfg->grip.approach_current_a;
     Gripper_CaptureContact(g);
-    /* Seed the standstill tracker with the dynamic estimate captured at the latch instant. The reflex fires when
+    /* The load angle of the grip is the dynamic estimate captured at the latch instant. The reflex fires when
      * that estimate crosses the target (or on a stall, where the true angle is between the target and 90
-     * degrees), so the seed is bounded to that band: the estimate overshoots during the fast transient of an
-     * impact. The odometer start is also taken at the latch instant (fast loop), not at this tick. */
+     * degrees), so it is bounded to that band: the estimate overshoots during the fast transient of an impact.
+     * It is not followed afterwards. */
     float target = g->cfg->grip.load_angle_target_rad;
+    float seed;
+    if (latched) { seed = g->motor->latch_delta_valid ? AG_Abs(g->motor->latch_delta_fast) : target; }
+    else         { seed = g->motor->load.delta_fast_valid ? AG_Abs(g->motor->load.delta_fast) : target; }
+    g->delta_now = AG_Clamp(seed, target - 0.1f, AG_HALF_PI);
+    Gripper_DynamicCompliance(g, latched);
     if (latched)
     {
-        float seed = g->motor->latch_delta_valid ? AG_Abs(g->motor->latch_delta_fast) : target;
-        g->delta_now = AG_Clamp(seed, target - 0.1f, AG_HALF_PI);
-        g->odo0.d    = g->motor->latch_int_d;
-        g->odo0.q    = g->motor->latch_int_q;
-        g->odo0.abs  = g->motor->latch_int_abs;
-        g->odo0.t_s  = g->t_now_s - (float) (AG_HAL_TimeUs() - g->motor->latch_time_us) * 1e-6f;
-    }
-    else
-    {
-        float seed = g->motor->load.delta_fast_valid ? AG_Abs(g->motor->load.delta_fast) : target;
-        g->delta_now = AG_Clamp(seed, target - 0.1f, AG_HALF_PI);
-        g->odo0 = Odo_Read(&g->ms, g->t_now_s);
-    }
-    if (g->cfg->grip.dynamic_compliance_enabled)
-    {
-        Gripper_DynamicCompliance(g, latched);
-        if (latched)
-        {
-            /* Keep the reading with the recorded trace of this contact (read back by tools/contact_dump.py). */
-            const motor_t *m = g->motor;
-            ContactTrace_Result(m->latch_rise_valid, m->latch_rise_travel_rad, m->latch_rise_delta0,
-                                m->latch_rise_delta1, g->status.compliance.measured_compliance,
-                                g->status.compliance.relative_compliance, (uint8_t) g->status.object_class);
-        }
+        /* Keep the reading with the recorded trace of this contact (read back by tools/contact_dump.py). */
+        const motor_t *m = g->motor;
+        ContactTrace_Result(m->latch_rise_valid, m->latch_rise_travel_rad, m->latch_rise_delta0,
+                            m->latch_rise_delta1, g->status.compliance.measured_compliance,
+                            g->status.compliance.relative_compliance, (uint8_t) g->status.object_class);
     }
     Gripper_Enter(g, GRIPPER_CONTACT, "contact");
 }
@@ -509,8 +429,6 @@ static void Gripper_EnterHold(gripper_t *g, float hold_a, const char *msg)
 {
     g->status.hold_current_a = AG_Clamp(hold_a, 0.0f, g->cfg->grip.grip_current_max_a);
     Motor_Hold(g->motor, g->status.hold_current_a, g->cfg->grip.grip_ramp_a_per_s);
-    Adaptive_SlipReset(&g->slip);
-    g->status.slip_suspected = false;
     Gripper_Enter(g, GRIPPER_HOLD, msg);
 }
 
@@ -606,7 +524,6 @@ static void Gripper_ProcessCommand(gripper_t *g)
             break;
 
         case GRIPPER_CONTACT:
-        case GRIPPER_GRIP:
         case GRIPPER_HOLD:
             if ((cmd == GRIPPER_CMD_OPEN) || (cmd == GRIPPER_CMD_RELEASE))
             {
@@ -752,27 +669,19 @@ static void Gripper_RunApproach(gripper_t *g)
     }
 
     /* Arm the fast-loop reflex once the drive is up to speed. While it is armed the motor layer decides when
-     * the object is loaded; the slow detector is only the fallback (closed loop / observer modes). */
+     * the object is loaded; the slow detector is only the fallback. */
     if (!g->motor->stop_on_contact && Gripper_ReflexReady(g, Gripper_ApproachSpeed(g)))
     {
         Motor_SetStopOnContact(g->motor, true);
     }
-    /* Free-running load during the approach = friction + detent + acceleration: remembered for the compliance probe. */
-    if (g->ms.load.load_angle_valid && (g->cfg->motor.kt_nm_per_a > 0.0f) && !Motor_ContactLatched(g->motor))
-    {
-        float t_free = g->cfg->motor.kt_nm_per_a * g->ms.current_target_a * AG_Max(0.0f, sinf(g->ms.load.load_angle_rad) * g->cfg->mechanics.closing_direction);
-        g->friction_est_nm = AG_LPF_Update(&g->friction_filter, t_free);
-    }
-
     bool slow_hit = Contact_Update(&g->contact, &g->ms);
-    /* The slow detector stands in only where the fast reflex cannot work at all (closed loop, or a move too slow
-     * for the estimator). While a move that will be fast enough is still getting up to speed, nothing is
+    /* The slow detector stands in only where the fast reflex cannot work at all (a move too slow for the
+     * estimator). While a move that will be fast enough is still getting up to speed, nothing is
      * judged: with friction in the mechanism the slow detector takes the running load for a contact [vise,
      * 2026-11-24: stop 0.79 s into the move, the instant before the reflex armed]. */
     bool reflex_will_arm = (Gripper_ApproachSpeed(g) * (float) g->cfg->motor.pole_pairs) >=
                            1.5f * g->cfg->motor.bemf_speed_floor_rad_s;
-    bool hit = Motor_ContactLatched(g->motor) ||
-               (slow_hit && (g->motor->in_closed_loop || (!g->motor->stop_on_contact && !reflex_will_arm)));
+    bool hit = Motor_ContactLatched(g->motor) || (slow_hit && !g->motor->stop_on_contact && !reflex_will_arm);
     if (hit)
     {
         if (g->learning)
@@ -783,7 +692,6 @@ static void Gripper_RunApproach(gripper_t *g)
              * looked like a hold that never ends.] */
             (void) Motor_FrictionMapEnd(g->motor, false);
             g->learning = false;
-            Motor_SetClosedLoopAllowed(g->motor, false);
             g->status.object_class     = AG_OBJECT_UNKNOWN;
             g->status.compliance.valid = false;
             g->status.hold_current_a   = g->cfg->grip.approach_current_a;
@@ -795,7 +703,6 @@ static void Gripper_RunApproach(gripper_t *g)
     }
     if (finger_cmd >= g->cfg->mechanics.finger_max_angle_rad)
     {
-        Motor_SetClosedLoopAllowed(g->motor, false);
         Motor_SetStopOnContact(g->motor, false);
         Motor_Hold(g->motor, g->cfg->grip.approach_current_a, FAST_RAMP);
         Contact_Stop(&g->contact);
@@ -826,185 +733,17 @@ static void Gripper_RunApproach(gripper_t *g)
     }
 }
 
-/* CONTACT: the rotor relaxes after the freeze; measure that motion and correct the tracked load angle. */
+/* CONTACT: let the rotor settle against the object, then hold the frozen field. The hold current follows the
+ * object class when adaptive hold is on, or the user's setting. */
 static void Gripper_RunContact(gripper_t *g)
 {
-    float settle = g->cfg->grip.contact_settle_ms * 1e-3f;
-    if (g->cfg->grip.hold_after_contact)
+    if (g->t_state >= g->cfg->grip.contact_settle_ms * 1e-3f)
     {
-        /* No standstill tracking: let the rotor settle against the object, then hold the frozen field. The hold
-         * current follows the object class when adaptive hold is on, or the user's setting. */
-        if (g->t_state >= settle)
-        {
-            float hold;
-            if (g->status.user_current_a > 0.0f)       { hold = g->status.user_current_a; }
-            else if (g->cfg->grip.adaptive_hold_enabled) { hold = Adaptive_HoldCurrent(g->cfg, g->status.object_class); }
-            else                                         { hold = g->cfg->grip.grip_current_min_a; }
-            g->probe_done = true;
-            Gripper_EnterHold(g, hold, "holding");
-        }
-        return;
-    }
-    if ((g->phase == 0u) && (g->t_state >= 0.6f * settle))
-    {
-        g->odo1 = Odo_Read(&g->ms, g->t_now_s);
-        Gripper_SetPhase(g, 1u);
-    }
-    else if ((g->phase == 1u) && (g->t_state >= settle))
-    {
-        odo_t odo2 = Odo_Read(&g->ms, g->t_now_s);
-        float relax = Gripper_OdoMotion(g, &g->odo0, &g->odo1, &g->odo1, &odo2);
-        g->delta_now = AG_Clamp(g->delta_now - relax, 0.0f, DELTA_MAX_E);
-        g->grip_target_a = Gripper_GripTarget(g);
-        g->last_step_followed = false;
-        Gripper_Enter(g, GRIPPER_GRIP, "loading");
-        g->phase = GRIP_PHASE_LOAD_DECIDE;
-    }
-}
-
-static void Gripper_RunGrip(gripper_t *g)
-{
-    const ag_grip_cfg_t *gc = &g->cfg->grip;
-    float half = 0.5f * gc->contact_settle_ms * 1e-3f;
-
-    switch (g->phase)
-    {
-        case GRIP_PHASE_LOAD_DECIDE:
-        {
-            bool done = (g->delta_now >= gc->load_angle_target_rad - LOAD_TOL_E) ||
-                        (g->status.load_steps >= LOAD_STEPS_MAX) || Gripper_FingerAtLimit(g) ||
-                        (g->cfg->motor.flux_linkage_wb <= 0.0f);
-            if (done)
-            {
-                Motor_Hold(g->motor, g->grip_target_a, gc->grip_ramp_a_per_s);
-                g->loaded_current_a = g->grip_target_a;
-                Gripper_SetPhase(g, GRIP_PHASE_RAMP);
-                g->status.message = "grip ramp";
-                break;
-            }
-            /* Quasi-static loading step: advance the field by a bounded amount and watch whether the rotor follows.
-             * While the previous step was followed almost completely (object yielding) take bigger steps. */
-            float max_step = g->last_step_followed ? LOAD_STEP_SOFT_E : LOAD_STEP_MAX_E;
-            g->step_e = AG_Clamp(gc->load_angle_target_rad - g->delta_now, LOAD_STEP_MIN_E, max_step);
-            float dir   = g->cfg->mechanics.closing_direction;
-            float adv_m = g->step_e / (float) g->cfg->motor.pole_pairs;
-            g->odo0 = Odo_Read(&g->ms, g->t_now_s);
-            Motor_MoveTo(g->motor, g->ms.mech_angle_cmd_rad + dir * adv_m, gc->homing_speed_rad_s,
-                         gc->approach_accel_rad_s2, g->ms.current_target_a);
-            Gripper_SetPhase(g, GRIP_PHASE_LOAD_MOVE);
-            break;
-        }
-        case GRIP_PHASE_LOAD_MOVE:
-            if (Motor_TargetReached(g->motor) && (g->t_phase >= half))
-            {
-                g->odo1 = Odo_Read(&g->ms, g->t_now_s);
-                Gripper_SetPhase(g, GRIP_PHASE_LOAD_BIAS);
-            }
-            break;
-
-        case GRIP_PHASE_LOAD_BIAS:
-            if (g->t_phase >= half)
-            {
-                odo_t odo2 = Odo_Read(&g->ms, g->t_now_s);
-                float moved = Gripper_OdoMotion(g, &g->odo0, &g->odo1, &g->odo1, &odo2);
-                /* A rotor that follows the step keeps its load angle; one that stays adds the step to it. */
-                g->delta_now = AG_Clamp(g->delta_now + g->step_e - AG_Min(moved, g->step_e + 0.2f), 0.0f, DELTA_MAX_E);
-                g->last_step_followed = (moved >= 0.8f * g->step_e);
-                g->status.load_steps++;
-                Gripper_SetPhase(g, GRIP_PHASE_LOAD_DECIDE);
-            }
-            break;
-
-        case GRIP_PHASE_RAMP:
-        {
-            float ramp_time = AG_Abs(g->grip_target_a - g->ms.current_target_a) / AG_Max(gc->grip_ramp_a_per_s, 1e-3f);
-            if (g->t_phase >= ramp_time + 0.05f)
-            {
-                /* One probe per grip. A re-load after the hold current was chosen comes through here again, and
-                 * probing again would step the current, which asks for another re-load: HOLD and GRIP would
-                 * alternate for ever (seen on the bench and, once tested for, in the simulation). */
-                if (gc->compliance_probe_enabled && !g->probe_done &&
-                    (g->grip_target_a + 0.5f * gc->compliance_probe_delta_a <= gc->grip_current_max_a) &&
-                    (g->cfg->motor.flux_linkage_wb > 0.0f))
-                {
-                    g->probe_done = true;
-                    g->probe_current_a = Compliance_Start(&g->comp, g->grip_target_a, g->delta_now, g->friction_est_nm);
-                    Gripper_SetPhase(g, GRIP_PHASE_PROBE);
-                    g->status.message = "compliance probe";
-                }
-                else
-                {
-                    Gripper_SetPhase(g, GRIP_PHASE_DECIDE_HOLD);
-                }
-            }
-            break;
-        }
-        case GRIP_PHASE_PROBE:
-            if (g->comp.step_requested)
-            {
-                Motor_Hold(g->motor, g->probe_current_a, FAST_RAMP);
-                Compliance_StepApplied(&g->comp, &g->ms);
-            }
-            if (Compliance_Update(&g->comp, &g->ms))
-            {
-                g->status.compliance   = *Compliance_Result(&g->comp);
-                g->status.object_class = g->status.compliance.object_class;
-                /* The probe moved the rotor toward the field: the tracked load angle shrank by that much. */
-                g->delta_now = AG_Clamp(g->delta_now - g->comp.delta_e_rad, 0.0f, DELTA_MAX_E);
-                g->loaded_current_a = g->probe_current_a;
-                Gripper_SetPhase(g, GRIP_PHASE_DECIDE_HOLD);
-            }
-            break;
-
-        case GRIP_PHASE_DECIDE_HOLD:
-        default:
-        {
-            float hold;
-            if (g->status.user_current_a > 0.0f)
-            {
-                hold = g->status.user_current_a;
-            }
-            else if (gc->adaptive_hold_enabled)
-            {
-                hold = Adaptive_HoldCurrent(g->cfg, g->status.object_class);
-            }
-            else
-            {
-                hold = g->grip_target_a;
-            }
-            float i_now = g->ms.current_target_a;
-            Gripper_EnterHold(g, hold, "holding");
-            if (AG_Abs(g->status.hold_current_a - i_now) > 0.02f)
-            {
-                /* The current change relaxes the rotor; measure it and re-load to the target angle. */
-                g->reload_sign      = (g->status.hold_current_a > i_now) ? 1.0f : -1.0f;
-                g->reload_requested = true;
-                g->status.message   = "holding (re-load pending: hold current differs from probe current)";
-            }
-            break;
-        }
-
-        case GRIP_PHASE_RELOAD_RELAX:
-            if (g->t_phase >= half)
-            {
-                g->odo1 = Odo_Read(&g->ms, g->t_now_s);
-                g->phase = GRIP_PHASE_RELOAD_RELAX + 1u;   /* second half: bias window */
-                g->t_phase = 0.0f;
-            }
-            break;
-
-        case GRIP_PHASE_RELOAD_RELAX + 1u:
-            if (g->t_phase >= half)
-            {
-                odo_t odo2 = Odo_Read(&g->ms, g->t_now_s);
-                float relax = Gripper_OdoMotion(g, &g->odo0, &g->odo1, &g->odo1, &odo2);
-                g->delta_now = AG_Clamp(g->delta_now - g->reload_sign * relax, 0.0f, DELTA_MAX_E);
-                g->grip_target_a = g->status.hold_current_a;
-                g->status.load_steps = 0u;
-                Gripper_SetPhase(g, GRIP_PHASE_LOAD_DECIDE);
-                g->status.message = "re-loading at new current";
-            }
-            break;
+        float hold;
+        if (g->status.user_current_a > 0.0f)         { hold = g->status.user_current_a; }
+        else if (g->cfg->grip.adaptive_hold_enabled) { hold = Adaptive_HoldCurrent(g->cfg, g->status.object_class); }
+        else                                         { hold = g->cfg->grip.grip_current_min_a; }
+        Gripper_EnterHold(g, hold, "holding");
     }
 }
 
@@ -1015,7 +754,7 @@ static void Gripper_RunHold(gripper_t *g)
     /* A hold that has stood for a while gives current back. Two reasons: a mechanism that holds by itself
      * (screw, worm) needs none once it has settled, and above its rated current the motor keeps warming for as
      * long as the grip lasts. The current is only ever taken down here, and the field is not moved. */
-    if ((gc->hold_relax_s > 0.0f) && !g->reload_requested && (g->t_state >= g->hold_relax_at_s) &&
+    if ((gc->hold_relax_s > 0.0f) && (g->t_state >= g->hold_relax_at_s) &&
         (g->status.hold_current_a > gc->hold_relax_current_a + 1.0e-3f))
     {
         g->status.hold_current_a = gc->hold_relax_current_a;
@@ -1023,37 +762,6 @@ static void Gripper_RunHold(gripper_t *g)
         g->status.message = "holding (current reduced for a long hold)";
     }
 
-    if (g->reload_requested)
-    {
-        /* Wait for the current ramp, then measure the relaxation and re-load (GRIP phases). */
-        float ramp_time = AG_Abs(g->status.hold_current_a - g->loaded_current_a) / AG_Max(gc->grip_ramp_a_per_s, 1e-3f);
-        if (g->t_state >= ramp_time + 0.02f)
-        {
-            g->reload_requested = false;
-            g->odo0 = Odo_Read(&g->ms, g->t_now_s);
-            Gripper_Enter(g, GRIPPER_GRIP, "re-load: measuring relaxation");
-            g->phase = GRIP_PHASE_RELOAD_RELAX;
-            return;
-        }
-    }
-
-    if (Adaptive_SlipUpdate(&g->slip, &g->ms))
-    {
-        g->status.slip_events    = g->slip.events;
-        g->status.slip_suspected = true;
-        if (gc->adaptive_hold_enabled && (g->status.user_current_a <= 0.0f))
-        {
-            float old = g->status.hold_current_a;
-            g->status.hold_current_a = Adaptive_SlipResponse(g->cfg, old);
-            Motor_Hold(g->motor, g->status.hold_current_a, gc->grip_ramp_a_per_s);
-            if (g->status.hold_current_a > old + 0.02f)
-            {
-                g->reload_sign      = 1.0f;
-                g->reload_requested = true;
-            }
-            g->status.message = "slip suspected (experimental): hold current increased";
-        }
-    }
     if ((g->cfg->limits.max_grip_time_s > 0.0f) && (g->t_state > g->cfg->limits.max_grip_time_s))
     {
         Fault_Raise(AG_FAULT_GRIP_TIMEOUT);
@@ -1114,7 +822,6 @@ void Gripper_Tick(gripper_t *g)
     Motor_Snapshot(g->motor, &g->ms);
     g->t_state += g->dt;
     g->t_phase += g->dt;
-    g->t_now_s += g->dt;
 
     /* Kill-class faults take over everything. */
     uint32_t faults = Fault_Get();
@@ -1144,7 +851,6 @@ void Gripper_Tick(gripper_t *g)
         case GRIPPER_OPEN:     break;
         case GRIPPER_APPROACH: Gripper_RunApproach(g); break;
         case GRIPPER_CONTACT:  Gripper_RunContact(g);  break;
-        case GRIPPER_GRIP:     Gripper_RunGrip(g);     break;
         case GRIPPER_HOLD:     Gripper_RunHold(g);     break;
         case GRIPPER_RELEASE:  Gripper_RunRelease(g);  break;
         case GRIPPER_FAULT:    break;
@@ -1161,11 +867,12 @@ void Gripper_Tick(gripper_t *g)
     g->status.force               = LoadEstimator_Compute(g->cfg, &g->ms);
     g->status.faults              = Fault_Get();
 
-    bool gripping = (g->state == GRIPPER_CONTACT) || (g->state == GRIPPER_GRIP) || (g->state == GRIPPER_HOLD);
+    bool gripping = (g->state == GRIPPER_CONTACT) || (g->state == GRIPPER_HOLD);
     if (gripping)
     {
         Gripper_UpdateGripEstimates(g);
-        /* At standstill the motor-level estimate is invalid; use the tracked load angle for the force estimate. */
+        /* At standstill the motor-level estimate is invalid; the load angle of the stop is used for the force
+         * estimate. */
         if (LoadEstimator_ForceMeaningful(g->cfg) && (g->cfg->motor.flux_linkage_wb > 0.0f))
         {
             const ag_mechanics_cfg_t *mc = &g->cfg->mechanics;
@@ -1193,7 +900,6 @@ const char *Gripper_StateName(gripper_state_t s)
         case GRIPPER_OPEN:     return "OPEN";
         case GRIPPER_APPROACH: return "APPROACH";
         case GRIPPER_CONTACT:  return "CONTACT";
-        case GRIPPER_GRIP:     return "GRIP";
         case GRIPPER_HOLD:     return "HOLD";
         case GRIPPER_RELEASE:  return "RELEASE";
         case GRIPPER_FAULT:    return "FAULT";

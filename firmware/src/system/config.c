@@ -108,18 +108,16 @@ static void Config_CommonDefaults(ag_config_t *cfg)
     cfg->grip.approach_speed_rad_s      = 8.0f;
     cfg->grip.approach_current_a        = 0.6f;
     cfg->grip.approach_accel_rad_s2     = 30.0f;
-    cfg->grip.grip_current_min_a        = 0.6f;   /* = approach current: never unload the object after contact */
-    cfg->grip.load_angle_target_rad     = 1.0f;   /* ~57 deg: loading target; leaves margin to pull-out for the estimate lag */
+    cfg->grip.grip_current_min_a        = 0.6f;   /* = approach current */
+    cfg->grip.load_angle_target_rad     = 1.0f;   /* ~57 deg: stop level; leaves margin to pull-out for the estimate lag */
     cfg->grip.grip_current_max_a        = 1.2f;
     cfg->grip.grip_ramp_a_per_s         = 1.5f;
     cfg->grip.hold_current_soft_a       = 0.6f;
     cfg->grip.hold_current_medium_a     = 0.8f;
     cfg->grip.hold_current_rigid_a      = 1.0f;
     cfg->grip.hold_current_unknown_a    = 0.7f;
-    cfg->grip.compliance_probe_delta_a  = 0.3f;   /* large step: pivot/transmission friction eats part of it */
-    cfg->grip.compliance_probe_advance_speed_rad_s = 0.5f;
-    /* C_rel = Kt / k_object (mech rad per A, object only). Foam ~0.2 Nm/rad -> ~0.8; a block ~60 Nm/rad -> ~0.003.
-     * Friction biases the probe toward "stiffer", so the soft threshold is deliberately low. Tune on hardware. */
+    /* Class limits for the reading taken from the load rise, in motor rad per A. Placeholders: they depend on
+     * the motor and the mechanism, and a motor profile or mechanism preset below sets its own. */
     cfg->grip.compliance_soft_threshold = 0.15f;
     cfg->grip.compliance_rigid_threshold= 0.03f;
     cfg->grip.homing_current_a          = 0.4f;
@@ -128,13 +126,8 @@ static void Config_CommonDefaults(ag_config_t *cfg)
     cfg->grip.release_speed_rad_s       = 4.0f;
     cfg->grip.open_angle_rad            = 0.05f;
     cfg->grip.idle_current_a            = 0.15f;
-    cfg->grip.contact_settle_ms         = 100.0f;  /* 60 % relaxation window, 40 % odometer bias window */
-    cfg->grip.compliance_probe_window_ms= 80.0f;   /* motion settles in ~20 ms; a short window limits noise drift */
-    cfg->grip.compliance_probe_blank_ms = 1.0f;
-    cfg->grip.compliance_probe_enabled  = true;
+    cfg->grip.contact_settle_ms         = 100.0f;
     cfg->grip.adaptive_hold_enabled     = true;
-    cfg->grip.hold_after_contact        = false;
-    cfg->grip.dynamic_compliance_enabled= false;
     cfg->grip.rise_start_rad            = 0.4f;   /* well above the free-running load angle and its ripple */
     cfg->grip.friction_map_enabled      = 0.0f;
     cfg->grip.friction_map_auto_learn   = 0.0f;
@@ -147,37 +140,22 @@ static void Config_CommonDefaults(ag_config_t *cfg)
     cfg->grip.allow_blind_moves         = 0.0f;
     cfg->grip.hold_relax_s              = 0.0f;   /* off unless a profile or the user says otherwise */
     cfg->grip.hold_relax_current_a      = 0.0f;
-    cfg->grip.slip_monitor_enabled      = false; /* experimental, off by default */
-    cfg->grip.slip_bemf_threshold_v     = 0.05f;
-    cfg->grip.slip_current_step_a       = 0.05f;
 
     /* ---------------------------------------------------------------- control */
     cfg->control.current_bandwidth_hz   = 500.0f;
     cfg->control.current_kp             = 0.0f;   /* derived */
     cfg->control.current_ki             = 0.0f;   /* derived */
     cfg->control.current_ff_decoupling  = 1.0f;
-    /* Closed-loop speed PI (electrical rad/s error -> A). Gentle on purpose: the gripper only uses the closed
-     * loop to observe load during the approach; its bandwidth must stay well below the observer PLL. */
-    cfg->control.speed_kp               = 0.002f;
-    cfg->control.speed_ki               = 0.02f;
-    cfg->control.observer_gamma         = 0.0f;   /* derived from flux linkage when 0 */
-    cfg->control.pll_bandwidth_hz       = 40.0f;
-    cfg->control.sensorless_switch_speed_rad_s = 30.0f;  /* electrical */
-    cfg->control.sensorless_switch_angle_tol_rad = 0.35f;
-    cfg->control.sensorless_switch_time_ms = 100.0f;
     cfg->control.load_angle_filter_hz   = 50.0f;
     cfg->control.sync_damping_gain      = 60.0f;   /* a light rotor with few pole pairs: low synchronising stiffness */
     cfg->control.contact_reflex_ms      = 6.0f;    /* stall path; the load-angle path counts 3x faster (2 ms) */
     cfg->control.align_current_a        = 0.3f;
     cfg->control.align_time_ms          = 300.0f;
-    cfg->control.closed_loop_approach   = false;  /* observer runs as an estimator; speed loop stays open */
-    cfg->control.observer_in_sync_drive = true;
 }
 
 void Config_LoadDefaults(ag_config_t *cfg)
 {
     Config_CommonDefaults(cfg);
-    cfg->feedback_mode = AG_FEEDBACK_OPEN_LOOP;
 
     cfg->motor.params_verified = false;
     cfg->motor.rl_measured     = false;
@@ -218,9 +196,6 @@ void Config_LoadDefaults(ag_config_t *cfg)
      * Otherwise a board started from its button alone, with no `ident`, stays under the 0.3 A cap for
      * unknown motors and holds every object at 0.3 A whatever its class. `ident` still replaces them. */
     cfg->motor.rl_measured            = true;
-    /* The closed loop is not used with this motor, and the current-loop interrupt has no time to spare
-     * on the RA6T3 (37.5 us of 50 with the observer, stage idle, at -O2 [bench 2026-11-24]). */
-    cfg->control.observer_in_sync_drive = false;
     /* ...and known to better than the generic 10 %: voltage against current at standstill is a straight
      * line of 3.93 ohm with 36 mV of offset (2026-11-22), and nine minutes at 0.5 A add 5 to 7 %. With 5 %
      * the estimator works from 100 rad/s electrical at 0.6 A instead of 200, which a mechanism with
@@ -254,19 +229,15 @@ void Config_LoadDefaults(ag_config_t *cfg)
     cfg->grip.hold_current_medium_a   = 0.40f;
     cfg->grip.hold_current_rigid_a    = 0.50f;
     cfg->grip.hold_current_unknown_a  = 0.35f;
-    cfg->grip.compliance_probe_delta_a= 0.15f;
     cfg->grip.homing_current_a        = 0.25f;
     cfg->grip.homing_speed_rad_s      = 16.0f;
     cfg->grip.release_speed_rad_s     = 20.0f;
     cfg->grip.idle_current_a          = 0.10f;
     cfg->control.align_current_a      = 0.25f;
-    /* Bench finding 2026-11-22: with 3.5 mWb of flux the standstill tracker is fooled by the driver's
-     * voltage error (field stepped nine electrical turns past a rotor held still). So: stop on contact,
-     * hold, and judge the object from the load rise during the approach. Thresholds are in motor rad of
-     * object travel per amp and are placeholders until measured on the mechanism. */
-    cfg->grip.hold_after_contact         = true;
-    cfg->grip.compliance_probe_enabled   = false;
-    cfg->grip.dynamic_compliance_enabled = true;
+    /* Bench finding 2026-11-22: with 3.5 mWb of flux a load angle tracked at standstill is fooled by the
+     * driver's voltage error (field stepped nine electrical turns past a rotor held still). So the firmware
+     * stops on contact, holds, and judges the object from the load rise during the approach. Thresholds are
+     * in motor rad of object travel per amp and are placeholders until measured on the mechanism. */
     cfg->grip.compliance_soft_threshold  = 10.0f;
     cfg->grip.compliance_rigid_threshold = 3.0f;
 #endif
@@ -377,12 +348,6 @@ void Config_Derive(ag_config_t *cfg)
         float w = AG_TWO_PI * cfg->control.current_bandwidth_hz;
         cfg->control.current_kp = cfg->motor.phase_inductance_h * w;
         cfg->control.current_ki = cfg->motor.phase_resistance_ohm * w;
-    }
-
-    /* Observer gain: Ortega observer gamma scaled to flux^2 so that convergence rate is ~ gamma*lambda^2. */
-    if ((cfg->control.observer_gamma <= 0.0f) && (cfg->motor.flux_linkage_wb > 0.0f))
-    {
-        cfg->control.observer_gamma = 1000.0f / (cfg->motor.flux_linkage_wb * cfg->motor.flux_linkage_wb);
     }
 
     /* Shunt-derived limits: never exceed what the resistor can dissipate. */

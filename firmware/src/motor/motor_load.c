@@ -134,10 +134,6 @@ void MotorLoad_UpdateVoltageModel(motor_load_t *ml, ag_vec2_t v_dq, ag_vec2_t i_
     ml->e_d = AG_LPF_Update(&ml->ed_filter, ed_raw);
     ml->e_q = AG_LPF_Update(&ml->eq_filter, eq_raw);
     ml->e_mag = sqrtf(ml->e_d * ml->e_d + ml->e_q * ml->e_q);
-    /* Flux odometer for the compliance probe (integrated at the fast rate so nothing is missed). */
-    ml->out.bemf_int_d_vs   += ed_raw * ml->dt;
-    ml->out.bemf_int_q_vs   += eq_raw * ml->dt;
-    ml->out.bemf_int_abs_vs += sqrtf(ed_raw * ed_raw + eq_raw * eq_raw) * ml->dt;
     float edf = AG_LPF_Update(&ml->edf_filter, ed_raw);
     float eqf = AG_LPF_Update(&ml->eqf_filter, eq_raw);
     ml->e_fast = sqrtf(edf * edf + eqf * eqf);
@@ -188,34 +184,6 @@ void MotorLoad_UpdateVoltageModel(motor_load_t *ml, ag_vec2_t v_dq, ag_vec2_t i_
     }
 
     MotorLoad_Finish(ml, delta, angle_valid, i_mag, ratio, ratio_valid, ratio_fast);
-}
-
-void MotorLoad_UpdateFromAngle(motor_load_t *ml, float delta, float iq, float i_mag, bool rotor_speed_known, float omega_rotor, float omega_cmd)
-{
-    float ratio = 1.0f;
-    bool  ratio_valid = false;
-    if (rotor_speed_known && (AG_Abs(omega_cmd) > ml->cfg->motor.bemf_speed_floor_rad_s))
-    {
-        ratio       = AG_Clamp(AG_Abs(omega_rotor) / AG_Abs(omega_cmd), 0.0f, 2.0f);
-        ratio_valid = true;
-    }
-    ml->omega_sign = (omega_cmd >= 0.0f) ? 1.0f : -1.0f;
-    MotorLoad_Finish(ml, AG_WrapPi(delta), true, i_mag, ratio, ratio_valid, ratio);
-    ml->ratio_fast = ratio;
-    ml->ratio_fast_valid = ratio_valid;
-    ml->delta_fast = AG_WrapPi(delta);
-    ml->delta_fast_valid = true;
-    ml->out.bemf_mag_v = rotor_speed_known ? AG_Abs(omega_rotor) * ml->lambda : 0.0f;
-    ml->out.bemf_d_v   = ml->out.bemf_mag_v * sinf(delta);
-    ml->out.bemf_q_v   = ml->out.bemf_mag_v * cosf(delta);
-    ml->out.bemf_int_d_vs   += ml->out.bemf_d_v * ml->dt;
-    ml->out.bemf_int_q_vs   += ml->out.bemf_q_v * ml->dt;
-    ml->out.bemf_int_abs_vs += ml->out.bemf_mag_v * ml->dt;
-    /* With a rotor frame available, torque comes straight from iq. */
-    if (ml->kt > 0.0f)
-    {
-        ml->out.estimated_torque_nm = ml->kt * iq;
-    }
 }
 
 void MotorLoad_Invalidate(motor_load_t *ml)

@@ -127,7 +127,7 @@ typedef struct
     float approach_speed_rad_s;      /**< Mechanical motor speed during APPROACH. */
     float approach_current_a;        /**< Current magnitude during APPROACH (sets pull-out torque). */
     float approach_accel_rad_s2;
-    float grip_current_min_a;        /**< First grip level after contact. */
+    float grip_current_min_a;        /**< Hold current when neither the class nor the user sets one. */
     float load_angle_target_rad;     /**< Approach continues into the object until the load angle reaches this (rad e). */
     float grip_current_max_a;        /**< Never exceeded by adaptive logic. */
     float grip_ramp_a_per_s;         /**< Smooth current ramp rate. */
@@ -135,8 +135,6 @@ typedef struct
     float hold_current_medium_a;
     float hold_current_rigid_a;
     float hold_current_unknown_a;
-    float compliance_probe_delta_a;  /**< Current increment used for the compliance probe. */
-    float compliance_probe_advance_speed_rad_s; /**< Slow field advance speed while probing. */
     float compliance_soft_threshold; /**< relative_compliance above this = SOFT. */
     float compliance_rigid_threshold;/**< relative_compliance below this = RIGID. */
     float homing_current_a;
@@ -145,17 +143,11 @@ typedef struct
     float release_speed_rad_s;
     float open_angle_rad;            /**< Finger angle considered OPEN. */
     float idle_current_a;            /**< Current while OPEN (position keeping on a backdrivable stage). */
-    float contact_settle_ms;         /**< Dwell in CONTACT before GRIP starts ramping. */
-    float compliance_probe_window_ms;/**< Back-EMF integration window after the probe current step. */
-    float compliance_probe_blank_ms; /**< Ignore this long after the step (L di/dt transient). */
-    bool  compliance_probe_enabled;
+    float contact_settle_ms;         /**< Dwell in CONTACT before the hold current is set. */
     bool  adaptive_hold_enabled;
-    bool  hold_after_contact;        /**< After the contact stop just hold the frozen field: no quasi-static
-                                          loading and no standstill probe (both need the flux odometer, which
-                                          a small-flux motor on a real driver cannot support). */
-    bool  dynamic_compliance_enabled;/**< Judge the object from how far the motor travels while the load angle
-                                          rises from rise_start_rad to the stop target during the approach. */
-    float rise_start_rad;            /**< Load angle (electrical) where that rise measurement starts. */
+    float rise_start_rad;            /**< Load angle (electrical) where the rise measurement starts: the object is
+                                          judged from how far the motor travels while the load angle rises
+                                          from here to the stop target during the approach. */
     float friction_map_enabled;      /**< Not 0: learn what the load angle reads along the travel with the jaws empty and
                                           judge contact and object on the excess over it (motor/friction_map.h).
                                           The absolute stop level (load_angle_target_rad) stays in force. */
@@ -178,41 +170,25 @@ typedef struct
                                           hold_relax_current_a (0 = never). */
     float hold_relax_current_a;      /**< Current for a long hold: the motor's rated current on a mechanism that
                                           needs holding, close to nothing on one that holds by itself. */
-    bool  slip_monitor_enabled;      /**< Experimental motor-only slip inference during HOLD. */
-    float slip_bemf_threshold_v;     /**< Back-EMF magnitude that counts as unexpected motion while holding. */
-    float slip_current_step_a;       /**< Hold-current increase per suspected slip (adaptive). */
 } ag_grip_cfg_t;
 
-/** Controller gains and observer parameters. */
+/** Controller gains. */
 typedef struct
 {
     float current_bandwidth_hz;      /**< Current PI designed as Kp = L*w, Ki = R*w from motor params when gains are 0. */
     float current_kp;                /**< Override; 0 = derive. */
     float current_ki;
     float current_ff_decoupling;     /**< 1.0 enables cross-coupling feed-forward. */
-    float speed_kp;
-    float speed_ki;
-    float observer_gamma;            /**< Flux observer gain (Ortega). */
-    float pll_bandwidth_hz;
-    float sensorless_switch_speed_rad_s; /**< Electrical speed to hand over from I/f to observer. */
-    float sensorless_switch_angle_tol_rad;
-    float sensorless_switch_time_ms;
     float load_angle_filter_hz;      /**< LPF on the back-EMF load-angle estimate. */
     float sync_damping_gain;         /**< I/f damping [1/s]: field speed correction = -gain * HPF(load angle). 0 = off. */
     float contact_reflex_ms;         /**< Fast-loop debounce before the field is frozen on contact (motor layer). */
     float align_current_a;
     float align_time_ms;
-    bool  closed_loop_approach;      /**< Let the sensorless closed loop take over during APPROACH (experimental). */
-    bool  observer_in_sync_drive;    /**< Keep the flux observer running in the synchronous drive although the
-                                          closed loop may not take over, so that its angle is there for
-                                          telemetry and it is locked the moment the handover is allowed.
-                                          Costs interrupt time; off where the closed loop is never used. */
 } ag_control_cfg_t;
 
 /** The one configuration object. */
 typedef struct
 {
-    ag_feedback_mode_t     feedback_mode;
     ag_current_sense_cfg_t current_sense;
     ag_motor_params_t      motor;
     ag_mechanics_cfg_t     mechanics;

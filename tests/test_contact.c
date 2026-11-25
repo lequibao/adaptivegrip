@@ -61,23 +61,12 @@ void Test_Contact(void)
     Contact_FeedN(&cd, &ms, 500, &det);
     CHECK(!det);
 
-    /* Observer-locked velocity collapse triggers on its own. */
+    /* Torque threshold path. */
     Contact_Start(&cd, 0.0f);
     ms.velocity_cmd_rad_s = 3.0f;
     ms.load.contact_confidence = 0.0f;
     ms.load.load_metric = 0.0f;
     ms.load.load_angle_valid = false;
-    ms.observer_locked = true;
-    ms.velocity_est_rad_s = 2.9f;
-    Contact_FeedN(&cd, &ms, 60, &det);
-    CHECK(!det);
-    ms.velocity_est_rad_s = 0.1f;
-    Contact_FeedN(&cd, &ms, 10, &det);
-    CHECK(det);
-
-    /* Torque threshold path. */
-    Contact_Start(&cd, 0.0f);
-    ms.observer_locked = false;
     cfg.contact.torque_threshold_nm = 0.1f;
     ms.load.torque_valid = true;
     ms.load.estimated_torque_nm = 0.05f;

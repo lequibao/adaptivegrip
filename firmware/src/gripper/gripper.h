@@ -1,7 +1,7 @@
 /**
  * @file gripper.h
- * @brief Gripper application layer: explicit state machine (brief section 14), contact capture, grip ramp,
- *        compliance probe, adaptive hold, release and fault handling. Drives the motor facade only through
+ * @brief Gripper application layer: explicit state machine (brief section 14), contact capture, verdict on the
+ *        object from the load rise, adaptive hold, release and fault handling. Drives the motor facade only through
  *        its command API and reads it only through snapshots.
  *
  * Finger geometry: finger_angle = finger_zero + closing_direction * (motor_angle - home) / ratio.
@@ -18,7 +18,6 @@
 #include "gripper/compliance_estimator.h"
 #include "gripper/adaptive_grip.h"
 #include "gripper/load_estimator.h"
-#include "gripper/odometer.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -58,11 +57,8 @@ typedef struct
     float              contact_torque_nm;
     float              contact_bemf_ratio;
     float              contact_load_angle_rad;   /**< Estimated load angle when the field was frozen. */
-    float              load_angle_est_rad;       /**< Standstill load angle tracked by the flux odometer. */
+    float              load_angle_est_rad;       /**< Load angle of the grip: the estimate at the stop, not followed after. */
     float              grip_torque_est_nm;       /**< Kt * I * sin(load_angle_est) while gripping (0 if Kt unknown). */
-    uint8_t            load_steps;               /**< Quasi-static loading steps performed. */
-    uint16_t           slip_events;
-    bool               slip_suspected;
     bool               ident_running;
     uint32_t           faults;
     const char        *message;             /**< Last human-readable event. */
@@ -82,10 +78,6 @@ typedef struct
     bool               homed;
     float              home_mech;
     float              user_speed_rad_s;    /**< 0 = default approach speed (motor rad/s). */
-    float              grip_target_a;
-    float              probe_current_a;
-    bool               probe_done;          /**< The compliance probe has run for this grip (it runs once). */
-    bool               reload_requested;    /**< HOLD: re-load the object at the new current (soft objects). */
     float              approach_from_a;     /**< APPROACH: current when the close was commanded (for the ramp). */
     bool               learning;            /**< APPROACH: this close is the learning pass of the friction map. */
     bool               session_home_set;    /**< An enable since the reset has defined home (mechanics.session_home). */
@@ -94,19 +86,9 @@ typedef struct
     float              map_speed_rad_s;
     float              map_accel_rad_s2;
     float              hold_relax_at_s;     /**< HOLD: time in the state at which the current is taken down. */
-    float              loaded_current_a;    /**< Current at which the field was last loaded to load_angle_target. */
-    float              delta_now;           /**< Tracked standstill load angle (electrical rad). */
-    float              step_e;              /**< Current loading step (electrical rad). */
-    bool               last_step_followed;  /**< The rotor moved with the last loading step (object yielding). */
-    ag_lpf_t           friction_filter;     /**< Kt*I*sin(load angle) during the free approach = friction + detent. */
-    float              friction_est_nm;
-    float              reload_sign;         /**< +1 when the current rose (rotor relaxes toward the field). */
-    odo_t              odo0, odo1;          /**< Odometer snapshots for the step/relaxation measurement. */
-    float              t_now_s;             /**< Gripper time base for odometer stamps. */
+    float              delta_now;           /**< Load angle at the contact stop (electrical rad). */
     motor_state_t      ms;
     contact_detector_t contact;
-    compliance_estimator_t comp;
-    slip_monitor_t     slip;
     gripper_status_t   status;
     volatile gripper_cmd_t pending;
 } gripper_t;

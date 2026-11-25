@@ -43,7 +43,7 @@ DEFAULT_HEADER = (
 ).split(",")
 
 WINDOW_S = 12.0            # strip chart span
-CONTACT_STATES = ("CONTACT", "GRIP", "HOLD")
+CONTACT_STATES = ("CONTACT", "HOLD")
 REAL_CLASSES = ("rigid", "medium", "soft")
 T_GAP_MS = 5000            # a forward step in t_ms larger than this is a jump, not elapsed time
 EVENT_WAIT_S = 0.5         # telemetry in a contact state this long without a CONTACT line: judge from telemetry
@@ -311,7 +311,7 @@ class Model:
                 if tl - grab["tl0"] >= EVENT_WAIT_S:
                     self._set_verdict(cls if cls in REAL_CLASSES else "none", None, "telemetry")
             elif cls in REAL_CLASSES and cls != self.verdict["cls"]:
-                # The firmware changed its mind after the contact (the standstill probe during the hold).
+                # The class in the telemetry differs from the one of the contact line: follow the telemetry.
                 self._set_verdict(cls, None, "telemetry")
         la = row["load_angle"]
         enc = row["delta_true"]
@@ -1039,7 +1039,7 @@ td.none { color: var(--ink-2); text-align: left; }
   'use strict';
   var NS = 'http://www.w3.org/2000/svg';
   var STATE_WORDS = { DISABLED: 'OFF', HOMING: 'HOMING', OPEN: 'OPEN', APPROACH: 'CLOSING', CONTACT: 'CONTACT',
-                      GRIP: 'GRIPPING', HOLD: 'HOLDING', RELEASE: 'RELEASING', FAULT: 'FAULT' };
+                      HOLD: 'HOLDING', RELEASE: 'RELEASING', FAULT: 'FAULT' };
   var CLASS_WORDS = { rigid: 'RIGID', medium: 'MEDIUM', soft: 'SOFT', none: 'NO READING', empty: 'NO OBJECT' };
   var FAULT_NAMES = ['overcurrent', 'overcurrent (hardware)', 'shunt power', 'current duration', 'overduty',
                      'overspeed', 'finger limit', 'grip timeout', 'driver', 'supply voltage', 'loss of sync',
@@ -1161,7 +1161,7 @@ td.none { color: var(--ink-2); text-align: left; }
       setText($('vnum'), '');
       $('vnumbox').style.visibility = 'hidden';
       note = st === 'APPROACH' ? 'Closing. Waiting for contact.'
-           : (st === 'CONTACT' || st === 'GRIP' || st === 'HOLD') ? 'Contact. Reading the measurement.'
+           : (st === 'CONTACT' || st === 'HOLD') ? 'Contact. Reading the measurement.'
            : 'No grab yet.';
     } else {
       setText(cls, CLASS_WORDS[v.cls] || String(v.cls).toUpperCase());

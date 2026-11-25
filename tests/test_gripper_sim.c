@@ -1,6 +1,6 @@
 /**
  * Full application on the simulated plant: enable, home against the stop, close onto an object, detect contact,
- * grip, probe compliance, hold, release; fault path through the command interface.
+ * judge the object from the load rise, hold, release; fault path through the command interface.
  */
 #include "ag_test.h"
 #include "app.h"
@@ -18,7 +18,6 @@ static void SetupApp(float object_k, bool object_present)
     g_app.cfg.motor.kt_nm_per_a = 0.165f;
     g_app.cfg.motor.params_verified = true;
     g_app.cfg.motor.flux_linkage_wb = 0.0f;
-    g_app.cfg.control.observer_gamma = 0.0f;
     g_app.cfg.current_sense.shunt_power_rating_w = 1.0f;
     g_app.cfg.mechanics.geometry_verified = true;
     g_app.cfg.mechanics.finger_max_angle_rad = 1.5f;
@@ -69,6 +68,9 @@ static void Cmd(const char *s)
 static void CycleTest(float object_k, ag_object_class_t expected_class, bool check_class, float contact_tol)
 {
     SetupApp(object_k, true);
+    /* Limits for the reading on this direct drive at 3 rad/s (see DynamicModeTest). */
+    g_app.cfg.grip.compliance_rigid_threshold = 0.12f;
+    g_app.cfg.grip.compliance_soft_threshold  = 0.15f;
     char tx[4096];
 
     Cmd("enable");
@@ -91,7 +93,7 @@ static void CycleTest(float object_k, ag_object_class_t expected_class, bool che
     Cmd("close");
     CHECK(RunUntilState(GRIPPER_APPROACH, 50) == GRIPPER_APPROACH);
     gripper_state_t st = RunUntilState(GRIPPER_CONTACT, 3000);
-    CHECK_MSG(st == GRIPPER_CONTACT || st == GRIPPER_GRIP || st == GRIPPER_HOLD, "state=%s msg=%s", Gripper_StateName(st), g_app.gripper.status.message);
+    CHECK_MSG(st == GRIPPER_CONTACT || st == GRIPPER_HOLD, "state=%s msg=%s", Gripper_StateName(st), g_app.gripper.status.message);
     CHECK(!g_app.gripper.status.no_object);
     /* Contact position within tolerance of the real object surface (a soft object yields before it shows). */
     float contact_err = g_app.gripper.status.contact_finger_angle_rad - object_finger_angle;
@@ -103,14 +105,12 @@ static void CycleTest(float object_k, ag_object_class_t expected_class, bool che
     CHECK_MSG(st == GRIPPER_HOLD, "state=%s msg=%s", Gripper_StateName(st), g_app.gripper.status.message);
     HostHal_RunMs(300);
     App_Step();
-    /* The grip must come to rest: HOLD with no re-load pending for a full second. On the bench (2026-11-22) the
-     * compliance probe ran again after every re-load, its current step asked for another re-load, and HOLD and
-     * GRIP alternated for ever. */
+    /* The grip must come to rest: HOLD for a full second. */
     uint32_t rest_ms = 0u;
     for (uint32_t t = 0; t < 8000u && rest_ms < 1000u; t += 5u)
     {
         HostHal_RunMs(5); App_Step(); Drain();
-        rest_ms = ((g_app.gripper.state == GRIPPER_HOLD) && !g_app.gripper.reload_requested) ? rest_ms + 5u : 0u;
+        rest_ms = (g_app.gripper.state == GRIPPER_HOLD) ? rest_ms + 5u : 0u;
     }
     CHECK_MSG(rest_ms >= 1000u, "never settled in HOLD: state=%s msg=%s", Gripper_StateName(g_app.gripper.state),
               g_app.gripper.status.message);
@@ -120,42 +120,31 @@ static void CycleTest(float object_k, ag_object_class_t expected_class, bool che
     CHECK(fabsf(s_sim.omega_m) < 0.3f);
     if (check_class)
     {
-        CHECK_MSG(gs->object_class == expected_class, "class=%s rel=%g measured=%g kf=%g vs_vec=%g delta_e=%g probe_delta=%g tracked=%g true_delta=%g steps=%u",
+        CHECK_MSG(gs->object_class == expected_class, "class=%s rel=%g measured=%g load angle at the stop %g, plant %g",
                   Compliance_ClassName(gs->object_class), (double) gs->compliance.relative_compliance,
-                  (double) gs->compliance.measured_compliance, (double) gs->compliance.field_stiffness,
-                  (double) g_app.gripper.comp.vs_vector, (double) g_app.gripper.comp.delta_e_rad,
-                  (double) g_app.gripper.comp.delta_t, (double) gs->load_angle_est_rad,
-                  (double) Sim_LoadAngle(&s_sim, g_app.gripper.ms.angle_cmd_rad), (unsigned) gs->load_steps);
+                  (double) gs->compliance.measured_compliance, (double) gs->load_angle_est_rad,
+                  (double) Sim_LoadAngle(&s_sim, g_app.gripper.ms.angle_cmd_rad));
+        /* The hold current follows the class. */
+        CHECK_NEAR(gs->hold_current_a, Adaptive_HoldCurrent(&g_app.cfg, expected_class), 1e-3);
     }
-    /* The standstill tracker must agree with the plant's load angle within the seed uncertainty (~0.45 rad e). */
-    CHECK_MSG(fabsf(gs->load_angle_est_rad - Sim_LoadAngle(&s_sim, g_app.gripper.ms.angle_cmd_rad)) < 0.45f,
-              "tracked=%g true=%g steps=%u", (double) gs->load_angle_est_rad,
-              (double) Sim_LoadAngle(&s_sim, g_app.gripper.ms.angle_cmd_rad), (unsigned) gs->load_steps);
     CHECK(gs->force.source == AG_FORCE_SOURCE_ESTIMATED || gs->force.source == AG_FORCE_SOURCE_NONE);
     CHECK_MSG(Fault_Get() == 0u, "faults=0x%lx", (unsigned long) Fault_Get());
 
-    /* Different current -> different force (MVP item 8). */
+    /* Different current -> different force (MVP item 8). The field stays where it stopped and only the current
+     * changes; the state stays HOLD throughout. */
     float f_lo = s_sim.object_force_proxy;
-    /* A current change on a compliant object triggers a re-load (GRIP) that may chain once; wait until the
-     * gripper has been in HOLD with nothing pending for 500 ms. */
+    float i_lo = gs->hold_current_a;
     Cmd("set_current 1.2");
-    uint32_t settled_ms = 0u;
-    for (uint32_t t = 0; t < 12000u && settled_ms < 500u; t += 5u)
+    bool left_hold = false;
+    for (uint32_t t = 0; t < 1500u; t += 5u)
     {
         HostHal_RunMs(5); App_Step(); Drain();
-        settled_ms = ((g_app.gripper.state == GRIPPER_HOLD) && !g_app.gripper.reload_requested) ? settled_ms + 5u : 0u;
+        if (g_app.gripper.state != GRIPPER_HOLD) { left_hold = true; }
     }
-    CHECK_MSG(settled_ms >= 500u, "state=%s msg=%s steps=%u", Gripper_StateName(g_app.gripper.state),
-              g_app.gripper.status.message, (unsigned) gs->load_steps);
-    /* On a stiff object the force follows the current: +20 % here, whatever the measurement noise does. On a soft
-     * one the standstill tracker reads its load angle too high (0.95 rad where the plant has 0.3 to 0.5), so the
-     * re-load after the change adds few field steps or none: over twelve noise seeds the force rose by 5 to
-     * 34 %. Only "not less" is asked there. Found 2026-11-25 when the simulated motor became three-phase: the
-     * old check (more than 10 % on both) passed with the one seed in use and with one other in eleven. */
-    float f_gain = (object_k >= 10.0f) ? 1.1f : 1.0f;
-    CHECK_MSG(s_sim.object_force_proxy > f_lo * f_gain, "f_lo=%g f_hi=%g state=%s msg=%s tracked=%g true=%g steps=%u", (double) f_lo,
-              (double) s_sim.object_force_proxy, Gripper_StateName(g_app.gripper.state), g_app.gripper.status.message,
-              (double) gs->load_angle_est_rad, (double) Sim_LoadAngle(&s_sim, g_app.gripper.ms.angle_cmd_rad), (unsigned) gs->load_steps);
+    CHECK(!left_hold);
+    CHECK_MSG(s_sim.object_force_proxy > f_lo, "force %g at %g A, %g at 1.2 A (load angle at the stop %g, plant %g)", (double) f_lo,
+              (double) i_lo, (double) s_sim.object_force_proxy, (double) gs->load_angle_est_rad,
+              (double) Sim_LoadAngle(&s_sim, g_app.gripper.ms.angle_cmd_rad));
     CHECK_NEAR(gs->hold_current_a, 1.2f, 1e-3);
     Cmd("status");
     size_t n = HostHal_ReadTx(tx, sizeof(tx));
@@ -172,16 +161,12 @@ static void CycleTest(float object_k, ag_object_class_t expected_class, bool che
 }
 
 /**
- * Hold-after-contact with the object judged from the load rise during the approach (the mode used on motors whose
- * flux is too small for the standstill tracker): no GRIP phase at all, HOLD is reached and kept, the class comes
- * out right for a stiff and for a yielding object.
+ * The object judged from the load rise during the approach: HOLD is reached and kept, the class comes out right
+ * for a stiff and for a yielding object.
  */
 static float DynamicModeTest(float object_k, ag_object_class_t expected_class)
 {
     SetupApp(object_k, true);
-    g_app.cfg.grip.hold_after_contact         = true;
-    g_app.cfg.grip.compliance_probe_enabled   = false;
-    g_app.cfg.grip.dynamic_compliance_enabled = true;
     /* Direct drive at 3 rad/s: a stiff object still reads about 0.08 rad/A, because the field keeps moving for
      * the few milliseconds the estimator needs to see the stall. The band between the classes is narrow
      * here; behind a reduction the object's travel at the motor grows with the ratio and the floor does not. */
@@ -221,7 +206,6 @@ static float DynamicModeTest(float object_k, ag_object_class_t expected_class)
     }
     CHECK(moved);
     CHECK(!moved_early);
-    bool saw_grip = false;
     bool saw_contact = false;
     uint32_t hold_ms = 0u;
     uint32_t led2_on = 0u;
@@ -229,7 +213,6 @@ static float DynamicModeTest(float object_k, ag_object_class_t expected_class)
     for (uint32_t t = 0; t < 6000u && hold_ms < 1500u; t += 5u)
     {
         HostHal_RunMs(5); App_Step(); Drain();
-        if (g_app.gripper.state == GRIPPER_GRIP)    { saw_grip = true; }
         if (g_app.gripper.state == GRIPPER_CONTACT) { saw_contact = true; }
         hold_ms = (g_app.gripper.state == GRIPPER_HOLD) ? hold_ms + 5u : 0u;
         if (hold_ms == 0u) { led2_on = 0u; led2_off = 0u; }
@@ -247,9 +230,7 @@ static float DynamicModeTest(float object_k, ag_object_class_t expected_class)
         CHECK_MSG((led2_on > 100u) && (led2_off > 100u), "LED2 on %lu, off %lu samples", (unsigned long) led2_on, (unsigned long) led2_off);
     }
     CHECK(saw_contact);
-    CHECK(!saw_grip);                               /* no quasi-static loading, no probe */
     CHECK(!gs->no_object);
-    CHECK(!g_app.gripper.reload_requested);
     CHECK_MSG(gs->compliance.valid, "rise not captured: travel=%g d0=%g d1=%g", (double) g_app.motor.latch_rise_travel_rad,
               (double) g_app.motor.latch_rise_delta0, (double) g_app.motor.latch_rise_delta1);
     CHECK_MSG(gs->object_class == expected_class, "class=%s relative=%g rad/A (field travel %g rad, d0=%g d1=%g)",
@@ -350,9 +331,6 @@ static float DirectionGripTest(float dir, float object_at, float object_k, ag_ob
 {
     SetupApp(object_k, true);
     g_app.cfg.mechanics.closing_direction     = dir;
-    g_app.cfg.grip.hold_after_contact         = true;
-    g_app.cfg.grip.compliance_probe_enabled   = false;
-    g_app.cfg.grip.dynamic_compliance_enabled = true;
     g_app.cfg.grip.compliance_rigid_threshold = 0.12f;
     g_app.cfg.grip.compliance_soft_threshold  = 0.15f;
 
@@ -378,16 +356,13 @@ static float DirectionGripTest(float dir, float object_at, float object_k, ag_ob
 
     Cmd("close");
     uint32_t hold_ms = 0u;
-    bool saw_grip = false;
     for (uint32_t t = 0; t < 6000u && hold_ms < 1000u; t += 5u)
     {
         HostHal_RunMs(5); App_Step(); Drain();
-        if (g_app.gripper.state == GRIPPER_GRIP) { saw_grip = true; }
         hold_ms = (g_app.gripper.state == GRIPPER_HOLD) ? hold_ms + 5u : 0u;
     }
     const gripper_status_t *gs = Gripper_Status(&g_app.gripper);
     CHECK_MSG(hold_ms >= 1000u, "state=%s msg=%s", Gripper_StateName(g_app.gripper.state), gs->message);
-    CHECK(!saw_grip);
     CHECK(!gs->no_object);
     CHECK_MSG(dir * s_sim.theta_m > object_at - 0.1f, "rotor at %g, the object at %g", (double) s_sim.theta_m, (double) p.object_angle);
     CHECK_MSG(gs->contact_finger_angle_rad > 0.5f, "contact at a finger angle of %g", (double) gs->contact_finger_angle_rad);
@@ -442,14 +417,14 @@ static void ButtonTest(void)
     HostHal_SetButton(true);
     for (int k = 0; k < 200; k++) { HostHal_RunMs(5); App_Step(); Drain(); }
     CHECK(g_app.gripper.state == GRIPPER_APPROACH || g_app.gripper.state == GRIPPER_CONTACT ||
-          g_app.gripper.state == GRIPPER_GRIP || g_app.gripper.state == GRIPPER_HOLD);   /* OPEN -> close, once */
+          g_app.gripper.state == GRIPPER_HOLD);                                          /* OPEN -> close, once */
     HostHal_SetButton(false);
     for (int k = 0; k < 20; k++) { HostHal_RunMs(5); App_Step(); Drain(); }   /* released for longer than the debounce */
     CHECK(RunUntilState(GRIPPER_HOLD, 6000) == GRIPPER_HOLD);
     /* LED1 is steady while closing or gripping: sampled over half a second it never goes dark. */
     bool led_dark = false;
     for (int k = 0; k < 100; k++) { HostHal_RunMs(5); App_Step(); Drain(); if (!HostHal_Led(0u)) { led_dark = true; } }
-    CHECK(g_app.gripper.state == GRIPPER_HOLD || g_app.gripper.state == GRIPPER_GRIP);
+    CHECK(g_app.gripper.state == GRIPPER_HOLD);
     CHECK(!led_dark);
     /* LED2 on the board follows the verdict rule for whatever this hold is (the rule itself: VerdictLedTest). */
     int led2_wrong = 0;

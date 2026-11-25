@@ -21,8 +21,7 @@
  *     T = Kt * I * sin(delta)              Kt = 1.5 p lambda
  *
  * Limits (brief section 9/11): the estimate is meaningless below the back-EMF speed floor; load_angle_valid and
- * contact_confidence reflect that. At standstill the caller must fall back to a position-based or observer-based
- * indicator - this module never claims a load angle at zero speed.
+ * contact_confidence reflect that. This module never claims a load angle at zero speed.
  */
 #ifndef AG_MOTOR_LOAD_H
 #define AG_MOTOR_LOAD_H
@@ -78,13 +77,6 @@ void MotorLoad_Reset(motor_load_t *ml);
  * @param i_mag      current magnitude target (A) used for torque/load scaling
  */
 void MotorLoad_UpdateVoltageModel(motor_load_t *ml, ag_vec2_t v_dq, ag_vec2_t i_dq, float omega_cmd, float i_mag);
-
-/**
- * Angle-based update when a trusted rotor angle exists (observer locked, hall, encoder).
- * @param delta  load angle = commanded field angle - rotor angle (electrical rad)
- * @param iq     torque current in the rotor frame (A), used directly for torque when available
- */
-void MotorLoad_UpdateFromAngle(motor_load_t *ml, float delta, float iq, float i_mag, bool rotor_speed_known, float omega_rotor, float omega_cmd);
 
 /** Mark the estimate invalid (e.g. PWM off, current zero). */
 void MotorLoad_Invalidate(motor_load_t *ml);

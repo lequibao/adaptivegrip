@@ -92,14 +92,10 @@ static void SetupBumpApp(bool with_map)
     g_app.cfg.motor.kt_nm_per_a = 0.165f;
     g_app.cfg.motor.params_verified = true;
     g_app.cfg.motor.flux_linkage_wb = 0.0f;
-    g_app.cfg.control.observer_gamma = 0.0f;
     g_app.cfg.current_sense.shunt_power_rating_w = 1.0f;
     g_app.cfg.mechanics.geometry_verified = true;
     g_app.cfg.mechanics.finger_max_angle_rad = 1.5f;
     g_app.cfg.limits.max_finger_angle_rad = 1.6f;
-    g_app.cfg.grip.hold_after_contact         = true;
-    g_app.cfg.grip.compliance_probe_enabled   = false;
-    g_app.cfg.grip.dynamic_compliance_enabled = true;
     g_app.cfg.grip.friction_map_enabled       = with_map ? 1.0f : 0.0f;
     g_app.cfg.grip.friction_map_auto_learn    = with_map ? 1.0f : 0.0f;
     g_app.cfg.grip.rise_excess_drop_frac      = s_drop_frac;

@@ -1,7 +1,7 @@
 /**
  * Motor-layer integration tests on the simulated plant: synchronous drive tracks speed, the back-EMF load-angle
  * estimator matches the plant, the contact reflex freezes the field on a stiff object, R/L identification,
- * protection; BLDC: observer lock, closed-loop handover/handback, observer-based contact.
+ * protection; the same on a light motor with few pole pairs.
  */
 #include "ag_test.h"
 #include "motor/motor.h"
@@ -41,7 +41,6 @@ static void Setup(bool reference, float kt)
     s_cfg.motor.kt_nm_per_a = kt;
     s_cfg.motor.params_verified = true;
     s_cfg.motor.flux_linkage_wb = 0.0f;
-    s_cfg.control.observer_gamma = 0.0f;
     s_cfg.current_sense.shunt_power_rating_w = 1.0f;
     Config_Derive(&s_cfg);
     uint32_t unk;
@@ -181,9 +180,6 @@ static void ReferenceMotorTests(void)
 static void BldcTests(void)
 {
     Setup(false, 0.105f);   /* 7 pp -> lambda = 10 mWb */
-    s_cfg.feedback_mode = AG_FEEDBACK_SENSORLESS;
-    Observer_Init(&s_motor.obs, &s_cfg, s_motor.dt_isr);
-    CHECK(s_motor.obs.enabled);
 
     Motor_Enable(&s_motor);
     HostHal_RunMs(100);
@@ -191,41 +187,21 @@ static void BldcTests(void)
     Motor_Align(&s_motor, 0.4f);
     HostHal_RunMs(400);
 
-    /* I/f run at 8 rad/s (56 rad/s electrical): observer must lock and track within 0.3 rad. */
-    Motor_SetClosedLoopAllowed(&s_motor, false);
+    /* I/f run at 8 rad/s (56 rad/s electrical): the rotor follows and the load angle from the voltage model
+     * matches the plant. */
     Motor_RunVelocity(&s_motor, 8.0f, 30.0f, 0.5f);
     HostHal_RunMs(1500);
     motor_state_t ms;
-    Motor_Snapshot(&s_motor, &ms);
     float mean, dmax;
     Measure(200, &mean, &dmax);
     CHECK_NEAR(mean, 8.0f, 0.3);
-    CHECK_MSG(ms.observer_locked, "confidence=%g omega=%g", (double) ms.observer_confidence, (double) s_motor.obs.omega_filtered);
-    float err = AG_WrapPi(s_motor.obs.theta - s_sim.theta_e);
-    CHECK_MSG(fabsf(err) < 0.3f, "observer angle error %g rad", (double) err);
-    CHECK_NEAR(s_motor.obs.omega_filtered / 7.0f, 8.0f, 0.8);
-    /* With the observer locked the load angle comes from it and must match the plant. */
     Motor_Snapshot(&s_motor, &ms);
     float true_delta = Sim_LoadAngle(&s_sim, ms.angle_cmd_rad);
     CHECK(ms.load.load_angle_valid);
     CHECK_MSG(fabsf(ms.load.load_angle_rad - true_delta) < 0.3f, "est=%g true=%g", (double) ms.load.load_angle_rad, (double) true_delta);
-
-    /* Experimental closed loop: handover, regulation, explicit handback. */
-    Motor_SetClosedLoopAllowed(&s_motor, true);
-    HostHal_RunMs(800);
-    Measure(200, &mean, &dmax);
-    CHECK_MSG(s_motor.in_closed_loop, "lock=%d conf=%g faults=0x%lx handovers=%lu handbacks=%lu",
-              (int) s_motor.obs.locked, (double) s_motor.obs.confidence, (unsigned long) Fault_Get(),
-              (unsigned long) s_motor.handover_count, (unsigned long) s_motor.handback_count);
-    CHECK_MSG(fabsf(mean - 8.0f) < 1.0f, "closed-loop mean speed %g", (double) mean);
-    Motor_SetClosedLoopAllowed(&s_motor, false);
-    CHECK(!s_motor.in_closed_loop);
-    HostHal_RunMs(400);
-    Measure(200, &mean, &dmax);
-    CHECK_MSG(fabsf(mean - 8.0f) < 0.5f, "speed after handback %g (max delta %g)", (double) mean, (double) dmax);
     CHECK(Fault_Get() == 0u);
 
-    /* Contact with the synchronous drive + observer-based load angle: reflex freezes the field, finger loaded. */
+    /* Contact: the reflex freezes the field, finger loaded. */
     Motor_SetStopOnContact(&s_motor, true);
     s_sim.p.object_present = true;
     s_sim.p.object_angle   = s_sim.theta_m + 0.4f;
@@ -238,11 +214,10 @@ static void BldcTests(void)
         latched = Motor_ContactLatched(&s_motor);
     }
     Motor_Snapshot(&s_motor, &ms);
-    CHECK_MSG(latched, "no contact (load=%g lock=%d ratio=%g)", (double) ms.load.load_metric, (int) ms.observer_locked, (double) ms.load.bemf_ratio);
+    CHECK_MSG(latched, "no contact (load=%g ratio=%g)", (double) ms.load.load_metric, (double) ms.load.bemf_ratio);
     HostHal_RunMs(300);
     Motor_Snapshot(&s_motor, &ms);
     CHECK_MSG(s_field_step_max < 0.03f, "field stepped %g rad in one period at the stop", (double) s_field_step_max);
-    CHECK(!s_motor.in_closed_loop);
     CHECK_NEAR(ms.i_dq.x, 0.5f, 0.06);
     CHECK_MSG(s_sim.object_force_proxy > 0.0f, "rotor %g object %g", (double) s_sim.theta_m, (double) s_sim.p.object_angle);
     CHECK(fabsf(s_sim.omega_m) < 0.3f);

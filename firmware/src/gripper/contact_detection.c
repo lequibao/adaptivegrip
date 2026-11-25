@@ -51,14 +51,6 @@ bool Contact_Update(contact_detector_t *cd, const motor_state_t *ms)
     /* Motor-level fused confidence (load angle, back-EMF ratio, stall). */
     float conf = ms->load.contact_confidence;
 
-    /* Closed loop / observer: velocity collapse relative to the command. */
-    if (ms->observer_locked && (AG_Abs(ms->velocity_cmd_rad_s) > c->minimum_closing_velocity))
-    {
-        float ratio = AG_Abs(ms->velocity_est_rad_s) / AG_Abs(ms->velocity_cmd_rad_s);
-        float c_vel = AG_Clamp((0.5f - ratio) / 0.4f, 0.0f, 1.0f);
-        conf = AG_Max(conf, c_vel);
-    }
-
     /* Torque threshold, only when the estimate is meaningful. */
     if (ms->load.torque_valid && (c->torque_threshold_nm > 0.0f) &&
         (AG_Abs(ms->load.estimated_torque_nm) > c->torque_threshold_nm))

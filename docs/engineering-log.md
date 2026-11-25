@@ -1090,7 +1090,8 @@ every seed, and for "not less" on the soft one, with the reason next to it. Late
 kind turned up (direction symmetry of four stiff grips, limit 0.03, read 0.042 with the new sequence and stays
 inside 0.03 with eight other seeds): limit 0.05, reason next to it. More generally, the committed suite failed
 3 to 17 checks with eleven other seeds, and the new one fails 1 to 14 with eight: the suite passes for its
-seed, not for the model. Recorded as an open item; nothing in it concerns the path the board uses.
+seed, not for the model. Recorded as an open item. (Written here first: "nothing in it concerns the path the
+board uses". That was wrong, see the entry on the standstill removal below.)
 
 *Then the code.* Removed from the portable core: the motor-type switch (`ag_motor_type_t`,
 `Config_LoadDefaults` takes no type any more), the dual H-bridge output (`PowerStage_ApplyHBridge`,
@@ -1134,6 +1135,61 @@ known, so it is noted and not judged. No close on nothing was made in this run.
 Interrupt time with the stage on, over the learning pass and the ten grips: 33.1 us for the last pass, 43.1 us
 at most, of 50 us, no overrun (45.0 us at most before the removal).
 
+**Third stage: standstill sensing and the flux observer** (the user: remove them too).
+
+Removed from the grip layer: the flux odometer (`odometer.c`), the standstill load-angle tracker with its
+loading in field steps and its re-load after a current change, the compliance probe by current step (the
+estimator in `compliance_estimator.c`; the classification by limits stays there), the slip indicator
+(`adaptive_grip.c` keeps the hold current by class), and the GRIP state, which only those phases used. What was
+the option `hold_after_contact` is now the only behaviour: stop on contact, judge the object from the load rise
+of the approach, settle 100 ms, hold at the current of the class. `set_current` during a hold changes the
+current and nothing else. Removed from the motor layer: the flux observer with its PLL
+(`sensorless_observer.c`), the sensorless closed loop with handover and handback, the speed regulator, the
+feedback-mode setting, and the running integrals of the back-EMF in the fast loop that fed the odometer. Gone
+with them: 21 settings (`hold_after_contact`, `compliance_probe_*`, `dynamic_compliance_enabled`, `slip_*`,
+`speed_kp/ki`, `observer_gamma`, `pll_bandwidth_hz`, `sensorless_switch_*`, `closed_loop_approach`,
+`observer_in_sync_drive`, `feedback_mode`), the console parameters `probe_di`, `pll_hz`, `switch_w`, and
+`obs_lock=` in `status`. The telemetry keeps its `obs_lock` column, always 0, because the tools and the
+recorded data use the column layout. `tools/exp_odometer.c` is deleted.
+
+For the image on the board this removes code that was compiled in and switched off (the finger's motor profile
+had `hold_after_contact` on, the probe off, the observer off). What ran before runs as before, with two
+differences: the fast loop no longer integrates the back-EMF every period, and a contact trace's
+`field_stiffness` is always 0. Image: text 54660 bytes (62568 after the stepper, 67404 before today), bss 27520.
+
+Tests: 1015 pass (1042 before). Gone: the probe estimator's unit tests, the observer and closed-loop tests,
+the checks on the standstill tracker. Reworked: the full grip cycle on the stiff and on the soft object now
+runs stop-and-hold, checks the class from the load rise and the hold current of the class, and checks that
+`set_current` in a hold leaves the state alone and raises the force.
+
+*Seed sensitivity again [simulation].* With twelve other noise seeds the suite fails 0 to 10 of its 1015
+checks (three seeds clean). The standstill tracker is gone, so it was not the only cause: most of what fails
+now is in `test_friction_map.c`, where a soft object is classed soft three times of four, and that is the
+reading from the load rise, the path the board uses. It matches the bench, where the two classes also come
+close and a soft block sometimes reads low. The class limits in those tests sit as tight as the ones on the
+finger. Open item rewritten accordingly.
+
+Flashed with the board open at the post. Over the console, stage still disabled: commands answered, telemetry
+at 20 Hz with 29 fields as in its header, `fmap on=1 auto=1 valid=0`, limits 15 / 16, closing direction -1,
+`probe_di` is an unknown parameter, `isr` 14.2 us with the stage off.
+
+**Bench check of that image [bench]** (`docs/data/2026-11-25/finger-after-standstill-removal-check-events.txt`).
+Enable, learning pass (map valid: 636 bins from 0.21 to 34.00 rad, level -0.050 / 0.154 / 0.396 rad), then two
+grips; the user reports that LED2 matched. No fault.
+
+| Grip | Reading, rad/A | Verdict | Stopped at, rad |
+|---|---|---|---|
+| 1 | 11.8 | rigid | 28.4 |
+| 2 | 17.7 | soft | 23.4 |
+
+A short check: one rigid and one soft verdict, each in the range of its class. Not covered by it: a close on
+nothing (not made in the last two checks either; last seen on the bench with the image of this morning) and
+the other two blocks.
+
+Interrupt time with the stage on, over the learning pass and the two grips: 32.1 us for the last pass, 42.6 us
+at most, of 50 us, no overrun. Before this stage: 33.1 and 43.1. So the back-EMF integrals that went with the
+odometer cost about 1 us, and the long passes are something else.
+
 ## Open items
 
 - [ ] Check the wiring against `hardware.md`: IN2/IN3 or CS2/CS3 are crossed (built with `AG_SENSE_SWAP_VW`).
@@ -1145,7 +1201,7 @@ at most, of 50 us, no overrun (45.0 us at most before the removal).
 - [ ] Braked-shaft comparison done once at 19 rad/s (agreement within 0.15 rad). Repeat with a calibrated load
       (known torque), at lower speeds, and log faster than 20 Hz (the trace buffer or a burst telemetry mode).
 - [ ] The load-angle estimate is not valid below about 14 rad/s at the motor: gearing or better compensation.
-- [ ] **Standstill tracking does not work on the 2804 + DRV8316** (flux odometer fooled, field slips poles
+- [x] (removed 2026-11-25) **Standstill tracking does not work on the 2804 + DRV8316** (flux odometer fooled, field slips poles
       during loading, compliance figure meaningless). Decide: better standstill voltage model, another
       principle, or a plain hold after contact. Until then do not trust `object=` / `compliance=`.
 - [ ] Demo mode works on the bare rotor with a hand (4 of 4 labelled grabs classed correctly). Repeat on the
@@ -1159,9 +1215,11 @@ at most, of 50 us, no overrun (45.0 us at most before the removal).
 - [x] L298N stepper path: never built; the stepper build of the board port was removed 2026-11-25.
 - [x] The two-phase motor path is out of the portable core and the simulation, and the UART out of the port
       (2026-11-25).
-- [ ] The simulated grip tests pass for the noise seed in use and fail 1 to 14 checks of 1042 with other seeds
-      (the committed suite before the removal: 3 to 17 of 1046). Run the suite over several seeds and loosen or
-      rework what depends on one sequence; most of it sits in the standstill tracker's path.
+- [ ] The simulated grip tests pass for the noise seed in use and fail 0 to 10 checks of 1015 with twelve
+      other seeds (before the removals: 3 to 17 of 1046). Most are class verdicts in `test_friction_map.c`: the
+      reading from the load rise with limits that leave little room, as on the bench. Run the suite over several
+      seeds as a matter of course, and widen the gap between the classes in those scenarios or the reading's
+      spread on the real mechanism, whichever can be done.
 - [ ] **[bench]** Fault trap with outputs enabled.
 - [x] Vise: dropped on 2026-11-25 in favour of the finger (friction, locking, class limits and the absolute
       stop level with the map were all still open on it).
@@ -1169,8 +1227,11 @@ at most, of 50 us, no overrun (45.0 us at most before the removal).
       (2026-11-25).
 - [x] Finger: labelled run in a fixed order done with two rigid and two soft blocks (2026-11-25). A soak test
       was judged not needed for the demo by the user; the demo uses these four objects only.
-- [ ] Interrupt time reaches 43 of 50 us on the finger image (`isr`; 45 before the stepper was removed). Find
-      what the longest pass does before anything is added to the fast loop.
+- [ ] Interrupt time reaches 43 of 50 us on the finger image (`isr`: 45 before the stepper was removed, 43.1
+      after, 42.6 without the odometer integrals). Find what the longest pass does before anything is added to
+      the fast loop.
+- [ ] A close on nothing has not been repeated on the bench since the removals of 2026-11-25 (three images).
+      Do it once before the demonstration.
 - [x] The restart of the board while idle (2026-11-25, 53 minutes after a flash) was the user pressing the
       reset button; nothing to find.
 - [x] The finger image built after the vise was removed is flashed and checked on the bench (2026-11-25).
@@ -1195,5 +1256,5 @@ at most, of 50 us, no overrun (45.0 us at most before the removal).
 - [ ] Hardware over-current comparator (ACMPHS2 → POEG) — software trip and the driver's own protection only so
       far.
 - [ ] USB CDC telemetry (the MCU's USB FS pins P814/P815 are not on a fitted connector per the board manual).
-- [ ] Motor-only slip inference stays experimental and disabled.
+- [x] Motor-only slip inference: removed 2026-11-25, never tried on hardware.
 - [ ] `fsp_gen.ld`-dependent BSP features (none needed today) if FSP is moved beyond 6.6.0.

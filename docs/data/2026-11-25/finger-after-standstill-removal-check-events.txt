@@ -1,0 +1,15 @@
+t_ms,motor,state,finger_cmd_rad,finger_est_rad,vel_rad_s,ia,ib,ic,id,iq,duty,torque_nm,rel_load,contact_conf,contact,object,faults,load_angle,bemf_ratio,bemf_v,obs_lock,vbus,i_target,trusted,enc_rad,enc_vel,delta_true,enc_ok
+# 215244 OPEN enabled (not homed)
+# 215796 APPROACH learning the mechanism (jaws must be empty)
+# 217784 RELEASE mechanism learned: opening
+# 219696 OPEN open (position untrusted: home required)
+# 220948 APPROACH approach
+# 222660 CONTACT contact rise_valid=1 travel_rad=1.1317 d0=0.433 d1=0.771 raw_rad_per_a=12.336 object_rad_per_a=11.809 class=rigid abrupt=0 b0=0.197 b1=0.169
+# 222760 HOLD holding
+# 223564 RELEASE release
+# 225264 OPEN open (position untrusted: home required)
+# 226896 APPROACH approach
+# 228360 CONTACT contact rise_valid=1 travel_rad=1.7970 d0=0.464 d1=0.814 raw_rad_per_a=18.254 object_rad_per_a=17.747 class=soft abrupt=0 b0=0.243 b1=0.193
+# 228460 HOLD holding
+# 229644 RELEASE release
+# 231024 OPEN open (position untrusted: home required)

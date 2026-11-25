@@ -1,6 +1,6 @@
 /**
  * @file ag_types.h
- * @brief AdaptiveGrip shared types: feedback modes, load/force estimates, faults, gripper states.
+ * @brief AdaptiveGrip shared types: load/force estimates, faults, gripper states.
  *
  * Pure C11, no hardware dependencies. Everything that crosses a module boundary is defined here so that the
  * motor layer, the gripper layer and the system layer agree on one vocabulary.
@@ -15,16 +15,6 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-/** Rotor position source. Only OPEN_LOOP and SENSORLESS are exercised by this project; HALL/ENCODER are
- *  supported architecturally (motor_feedback.c) so the firmware does not have to be restructured later. */
-typedef enum
-{
-    AG_FEEDBACK_OPEN_LOOP  = 0, /**< Commanded (synchronous) angle, no rotor measurement. */
-    AG_FEEDBACK_HALL       = 1, /**< 60-degree Hall sector feedback. */
-    AG_FEEDBACK_ENCODER    = 2, /**< Incremental encoder feedback. */
-    AG_FEEDBACK_SENSORLESS = 3  /**< Back-EMF / flux observer with PLL (needs speed). */
-} ag_feedback_mode_t;
 
 /** Fault flags. Bit set = fault latched. Cleared only by Fault_Clear() when the cause is gone. */
 typedef enum
@@ -41,14 +31,14 @@ typedef enum
     AG_FAULT_DRIVER             = 1u << 8,  /**< External gate driver nFAULT asserted. */
     AG_FAULT_VBUS               = 1u << 9,  /**< Bus voltage outside range. */
     AG_FAULT_LOSS_OF_SYNC       = 1u << 10, /**< Rotor lost synchronism with the commanded field (I/f drive). */
-    AG_FAULT_OBSERVER           = 1u << 11, /**< Sensorless observer lost lock while in closed loop. */
+    AG_FAULT_OBSERVER           = 1u << 11, /**< Not raised any more (was: flux observer lost lock); bit kept. */
     AG_FAULT_OFFSET_CAL         = 1u << 12, /**< ADC offset calibration out of tolerance. */
     AG_FAULT_CONFIG             = 1u << 13, /**< Configuration failed validation. */
     AG_FAULT_WATCHDOG           = 1u << 14, /**< Control ISR overran or stopped. */
     AG_FAULT_ADC_TIMEOUT        = 1u << 15  /**< No ADC frame delivered while PWM is running. */
 } ag_fault_t;
 
-/** Gripper top-level states, exactly as required by the project brief. */
+/** Gripper top-level states. */
 typedef enum
 {
     GRIPPER_DISABLED = 0,
@@ -56,7 +46,6 @@ typedef enum
     GRIPPER_OPEN,
     GRIPPER_APPROACH,
     GRIPPER_CONTACT,
-    GRIPPER_GRIP,
     GRIPPER_HOLD,
     GRIPPER_RELEASE,
     GRIPPER_FAULT,
@@ -102,14 +91,11 @@ typedef struct
     bool  torque_valid;          /**< True only when motor constants are verified and the angle source permits it. */
     float load_metric;           /**< Dimensionless 0..1+ relative load (1.0 = pull-out torque at the present current). */
     float load_angle_rad;        /**< Estimated electrical load angle delta (commanded field minus rotor). */
-    bool  load_angle_valid;      /**< False below the back-EMF speed floor or when the observer is not locked. */
+    bool  load_angle_valid;      /**< False below the back-EMF speed floor. */
     float bemf_ratio;            /**< |e_est| / |e_expected(omega_cmd)|. 1 = rotor follows, 0 = stalled. */
     float bemf_mag_v;            /**< |e_est| (V): rotor motion indicator usable even when the angle is not. */
     float bemf_d_v;              /**< Back-EMF estimate component along the commanded axis (V). */
     float bemf_q_v;              /**< Back-EMF estimate component in quadrature with the commanded axis (V). */
-    float bemf_int_d_vs;         /**< Running integral of the unfiltered e_d (V*s), fast-loop rate: flux odometer. */
-    float bemf_int_q_vs;         /**< Running integral of the unfiltered e_q (V*s). */
-    float bemf_int_abs_vs;       /**< Running integral of |e| (V*s): path length. */
     float contact_confidence;    /**< 0..1 fused confidence that the finger is pushing on something. */
     bool  contact_detected;      /**< Debounced decision. */
     bool  stall_detected;        /**< Rotor is not following the commanded field. */
@@ -123,13 +109,13 @@ typedef struct
     float relative_load;         /**< Always available: 0..1 of configured maximum grip current. */
 } ag_force_estimate_t;
 
-/** Object compliance result (see compliance_estimator.c). */
+/** Object compliance result (gripper.c, Gripper_DynamicCompliance). */
 typedef struct
 {
     ag_object_class_t object_class;
     float relative_compliance;   /**< Object-only compliance expressed as mechanical rad per A of grip current. */
-    float measured_compliance;   /**< Raw probe result: rotor displacement per A (object in series with the field spring). */
-    float field_stiffness;       /**< Magnetic-spring stiffness assumed in the correction (Nm per rad), 0 = not applied. */
+    float measured_compliance;   /**< Raw reading: field travel during the load rise per A, the growth of the load angle not taken off. */
+    float field_stiffness;       /**< Always 0 (was: magnetic-spring stiffness of the standstill probe); kept for the trace format. */
     bool  valid;
 } ag_compliance_result_t;
 
@@ -141,7 +127,6 @@ typedef enum
     MOTOR_MODE_ALIGN,            /**< Fixed field angle, ramped current (rotor pulls into alignment). */
     MOTOR_MODE_SYNC_POSITION,    /**< Open-loop synchronous stepping to a target angle with a current limit. */
     MOTOR_MODE_CURRENT_HOLD,     /**< Fixed field angle, commanded current magnitude (grip hold). */
-    MOTOR_MODE_TORQUE_CLOSED,    /**< Closed-loop torque (iq) using a locked angle source (BLDC sensorless/hall/encoder). */
     MOTOR_MODE_IDENT             /**< Parameter identification (R/L) - voltage steps on one axis. */
 } motor_mode_t;
 
@@ -151,22 +136,19 @@ typedef struct
     motor_mode_t mode;
     float angle_cmd_rad;         /**< Commanded electrical angle (field angle): the position reference. */
     float angle_applied_rad;     /**< Electrical angle of the frame actually used this period: the reference plus the
-                                      bounded damping offset (or the observer angle in closed loop). Load angles
-                                      are measured against this one. */
+                                      bounded damping offset. Load angles are measured against this one. */
     float angle_est_rad;         /**< Best estimate of electrical rotor angle (equals cmd minus load angle when valid). */
     float mech_angle_cmd_rad;    /**< Commanded mechanical shaft angle (integrated). */
     float mech_angle_est_rad;    /**< Estimated mechanical shaft angle. */
     float velocity_cmd_rad_s;    /**< Commanded mechanical velocity. */
-    float velocity_est_rad_s;    /**< Estimated mechanical velocity (observer or commanded if open loop). */
+    float velocity_est_rad_s;    /**< Estimated mechanical velocity (commanded, scaled by the back-EMF ratio when valid). */
     ag_phase_currents_t i_phase; /**< Measured signed phase currents. */
     ag_vec2_t i_ab;              /**< alpha/beta currents. */
-    ag_vec2_t i_dq;              /**< d/q currents in the field (commanded or estimated) frame. */
+    ag_vec2_t i_dq;              /**< d/q currents in the commanded field frame. */
     ag_vec2_t v_dq;              /**< Applied d/q voltages. */
     float current_target_a;      /**< Current magnitude target in use. */
     float duty_max;              /**< Largest half-bridge duty applied this period. */
     float vbus_v;
-    bool  observer_locked;
-    float observer_confidence;
     bool  position_trusted;      /**< False after a loss-of-synchronism until re-homed. */
     motor_load_estimate_t load;
 } motor_state_t;

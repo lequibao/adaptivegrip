@@ -176,7 +176,7 @@ gain x phase current; gains 0.15 / 0.3 / 0.6 / 1.2 V/A [VERIFY]. Consequences:
 | Driver nFAULT (active low) | P105 GTETRGA | Arduino D2 | POEG0 hardware output disable |
 | LED1 heartbeat / LED2 fault | P207 / P206 | on board | |
 | User switch S1 | P304 IRQ9 | on board | reserved |
-| Debug DAC0 / DAC1 | P014 / P015 | Pmod2-10 / 9 | observer debugging |
+| Debug DAC0 / DAC1 | P014 / P015 | Pmod2-10 / 9 | debug outputs, unused |
 | SWD | P108 SWDIO / P300 SWCLK | J8 | |
 
 Pin function groups: GPT channels 0-3 use the `GPT1` pin function, channel 4 and GTETRG the `GPT0` group (`pin_data.c`). The P105/GTETRGA pin-function selection is **[VERIFY]**.

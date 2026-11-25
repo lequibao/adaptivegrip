@@ -13,10 +13,10 @@ algorithm choices is in [reports/Sensorless gripper motor control RA6T3.md](repo
 
 | Path | Content |
 |---|---|
-| `firmware/src/` | Portable core (C11, no vendor headers): d/q current control, synchronous (I/f) field drive, back-EMF load-angle estimator, flux observer + PLL, flux odometer for standstill load-angle tracking, contact reflex, gripper state machine, compliance probe, command/telemetry, faults. |
+| `firmware/src/` | Portable core (C11, no vendor headers): d/q current control, synchronous (I/f) field drive, back-EMF load-angle estimator, friction map, contact reflex, object verdict from the load rise, gripper state machine, command/telemetry, faults. |
 | `firmware/port/ra6t3/` | FPB-RA6T3 port on FSP 5.4.0 (the version Renesas' own FPB-RA6T3 example uses; its static linker script is reused): GPT three-phase PWM, ADC with sample-and-hold triggered at the carrier trough, POEG kill path, quadrature counter for the reference encoder, console through the debug probe (RTT), AGT tick. Generated configuration headers, vector table, pin table, linker scripts, CMake. |
 | `firmware/port/host/` | Host HAL with a motor + object plant model so the whole control chain runs and is regression tested on a PC. |
-| `tests/` | 1042 checks: math, current scaling, configuration, contact detection, compliance, motor-level simulation, full gripper cycles on rigid and soft objects, fault path. The grip cycles run on a simulated reference motor with 50 pole pairs (`Sim_ReferenceMotor`), not on the 2804 of the bench. |
+| `tests/` | 1015 checks: math, current scaling, configuration, contact detection, compliance, motor-level simulation, full gripper cycles on rigid and soft objects, fault path. The grip cycles run on a simulated reference motor with 50 pole pairs (`Sim_ReferenceMotor`), not on the 2804 of the bench. |
 | `tools/` | `fspgen.py` (FSP config headers from the pack XML without the GUI), `fetch_fsp.py` (download/assemble FSP sources), simulation and experiment runners; bench tools through the board's own debug probe: `flash.py`, `rtt_console.py` (console and logging), `contact_dump.py` (what happened around each contact), `trace_dump.py` (current loop), `stack_mark.py`, `make_grab_figures.py` (results page), `live_display.py` (live page for an audience: state, verdict of the last grab, load angle), `thermal_hold.py` (winding temperature rise during a long hold), `soak_test.py` (unattended close/release cycles with every cycle checked), `friction_probe.py` (how much current it takes to turn the mechanism). |
 | `mechanism/finger/` | The printed single-finger mechanism (30:1 spur gears): FreeCAD script, printable files, assembly. Build the firmware for it with `-DAG_MECHANISM=finger30`. |
 | `docs/` | [hardware.md](docs/hardware.md) wiring and pin tables, [bringup.md](docs/bringup.md) step-by-step procedure, [engineering-log.md](docs/engineering-log.md). |
@@ -29,23 +29,22 @@ algorithm choices is in [reports/Sensorless gripper motor control RA6T3.md](repo
 2. **Current control** — d/q PI regulators with decoupling and voltage-vector limiting, 20 kHz.
 3. **Drive** — synchronous field ("I/f" / current-regulated microstepping): the commanded field angle is the
    position reference; as long as the rotor stays within one load angle the position is known without any sensor.
-   A back-EMF-based damping term removes the open-loop resonance. For the BLDC a flux observer + PLL runs in
-   parallel and an (optional, experimental) closed loop can take over at speed.
+   A back-EMF-based damping term removes the open-loop resonance.
 4. **Motor as sensor while moving** — the voltage model in the commanded frame gives the load angle δ and the
    ratio of actual to expected back-EMF; contact and stall show up within a millisecond.
 5. **Contact reflex** — the fast loop freezes the field the moment the load angle reaches its target or the rotor
    stalls, before a pole can slip (a reaction in the slow loop would come too late).
-6. **Motor as sensor at standstill** — back-EMF vanishes when the rotor stops, so the gripper integrates the
-   back-EMF vector (a *flux odometer*) to track every rotor movement caused by a field step or a current change,
-   and loads the object quasi-statically to the target load angle whatever its stiffness. Grip torque is then
-   Kt·I·sin δ with δ known to about ±0.3 rad electrical.
-7. **Compliance** — a current step with the field frozen moves the rotor by an amount set by the object spring in
-   series with the motor's magnetic spring; the odometer measures it and the magnetic spring is removed
-   analytically → relative object compliance (soft / medium / rigid).
+6. **Friction map** — the first close after an enable, with nothing in the way, learns the load angle the
+   mechanism alone produces along its travel. Contact and object are then judged on what comes on top of that.
+7. **Compliance** — between the load angle leaving the learned level and the stop, the field keeps advancing.
+   Taking off the part that only winds up the motor's magnetic spring leaves how far the object gave way while
+   the torque built up → relative object compliance in rad/A (soft / medium / rigid).
+8. **Hold** — the field stays where it stopped and the current is set by the class. Nothing is measured after
+   the stop.
 
-What is **not** claimed: absolute rotor angle at zero speed (the tracker is incremental from the last dynamic
-estimate), force in newtons unless Kt and the mechanism geometry have been measured (`verify_motor`,
-`verify_geometry`), and slip detection (an experimental motor-only indicator exists, disabled by default).
+What is **not** claimed: anything about the rotor at zero speed (the grip is not supervised after the stop),
+force in newtons unless Kt and the mechanism geometry have been measured (`verify_motor`, `verify_geometry`),
+and slip detection.
 
 ## Build
 
@@ -86,7 +85,7 @@ finger mechanism (see [bringup.md](docs/bringup.md), section 1d).
 
 ## Status
 
-State on 2026-11-25. Everything compiles for the host and the 1042 checks pass, including simulated grip cycles.
+State on 2026-11-25. Everything compiles for the host and the 1015 checks pass, including simulated grip cycles.
 
 **Working on hardware** (FPB-RA6T3, SimpleFOCMini v2, 2804 gimbal motor, 15 V, the printed finger of
 `mechanism/finger/`):
@@ -108,14 +107,18 @@ State on 2026-11-25. Everything compiles for the host and the 1042 checks pass, 
   One soft block reads lower on every grip that follows directly (41, 25, 17), so the same soft object should
   not be gripped twice in a row.
 - Only blocks have been tried, and no soak test with objects has been run on the finger.
-- What is measured after contact at standstill (the flux odometer, steps 6 and 7 above) does not work on this
-  motor: its back-EMF is too small. The verdict comes from the load rise during the approach instead, and the
-  grip is not supervised after the stop.
+- Nothing is sensed at standstill: the motor's back-EMF is too small for it. The verdict comes from the load
+  rise during the approach, and the grip is not supervised after the stop.
 - Force is not given in newtons.
 
 **Removed on 2026-11-25**, because they never ran on hardware: the bipolar stepper with its two H-bridges (board
 port, portable core and simulation), the shunt/PGA current path, the 6-PWM option, the AS5600 driver and the UART
 console on D0/D1. The firmware drives one kind of motor, a three-phase one, on one kind of power stage.
+
+**Also removed on 2026-11-25**, because they did not work on this motor or were never used on it: sensing at
+standstill (a flux odometer, loading the object in field steps, a compliance probe by current step, a slip
+indicator) and the flux observer with its sensorless closed loop. The standstill parts worked in simulation
+and failed on the bench on 2026-11-22; the engineering log has both.
 
 A printed screw vise was the first mechanism and was dropped on 2026-11-25; see
 [docs/hardware.md](docs/hardware.md). The procedure for the bench is in [docs/bringup.md](docs/bringup.md), the
