@@ -65,6 +65,10 @@ typedef struct
 {
     float motor_to_finger_ratio;     /**< Finger angle = motor angle / ratio. 1.0 for direct drive. */
     float closing_direction;         /**< +1: positive motor rotation closes the finger, -1: negative closes. */
+    float session_home;              /**< Not 0: the mechanism holds the rotor while the stage is off (a screw),
+                                          so the position reference survives a disable. The first enable after
+                                          a reset then defines home for the whole session; a later enable keeps
+                                          it and brings the jaw back there, and a learned friction map stays. */
     float transmission_efficiency;   /**< 0..1 forward efficiency. */
     float finger_length_m;           /**< Pivot to pad centre. */
     float effective_contact_radius_m;/**< Pivot to expected contact point (defaults to finger_length_m). */
@@ -73,8 +77,6 @@ typedef struct
     float finger_max_angle_rad;      /**< Most closed allowed angle (fixed pad). */
     bool  backdrivable;              /**< False for worm/lead-screw stages: force is held without current. */
     bool  geometry_verified;         /**< True once ratio and lever arm were measured on the real mechanism. */
-    float jaw_m_per_rad;             /**< Screw-driven jaw (Config_SetScrewJaw): jaw travel per radian of "finger
-                                          angle". 0 for a pivoting finger. */
 } ag_mechanics_cfg_t;
 
 /** Loop rates (brief section 20). The current loop runs on the ADC-complete ISR, every N PWM periods. */
@@ -155,6 +157,17 @@ typedef struct
     bool  dynamic_compliance_enabled;/**< Judge the object from how far the motor travels while the load angle
                                           rises from rise_start_rad to the stop target during the approach. */
     float rise_start_rad;            /**< Load angle (electrical) where that rise measurement starts. */
+    float friction_map_enabled;      /**< Not 0: learn what the load angle reads along the travel with the jaws empty and
+                                          judge contact and object on the excess over it (motor/friction_map.h).
+                                          The absolute stop level (load_angle_target_rad) stays in force. */
+    float friction_map_auto_learn;   /**< Not 0: a close with no valid map is a learning pass: run to the end with the
+                                          jaws empty, learn, open again. Otherwise only the `learn` command. */
+    float contact_excess_rad;        /**< With a map: stop when the load angle is this far above the learned level. */
+    float rise_excess_start_rad;     /**< With a map: the rise measurement starts at this excess. */
+    float rise_excess_drop_frac;     /**< With a map: a started measurement is dropped when the averaged excess
+                                          falls this fraction of the start level below it (1 = only when it
+                                          is back on the learned level). */
+    float rise_excess_lpf_hz;        /**< With a map: cutoff of the average the start and the drop are judged on. */
     bool  energise_before_move;      /**< Bring the current up to the approach level before the field starts to
                                           turn, instead of ramping both together (mechanisms with friction). */
     float release_current_a;         /**< Current for the opening move when it has to be more than the approach
@@ -193,6 +206,10 @@ typedef struct
     uint16_t stepper_microsteps;     /**< Micro-steps per full step for the step planner (ref. only; angle is continuous). */
     bool  stepper_dq_control;        /**< true: current PI in the rotating commanded frame; false: per-phase PI. */
     bool  closed_loop_approach;      /**< BLDC: let the sensorless closed loop take over during APPROACH (experimental). */
+    bool  observer_in_sync_drive;    /**< Keep the flux observer running in the synchronous drive although the
+                                          closed loop may not take over, so that its angle is there for
+                                          telemetry and it is locked the moment the handover is allowed.
+                                          Costs interrupt time; off where the closed loop is never used. */
 } ag_control_cfg_t;
 
 /** The one configuration object. */
@@ -234,14 +251,6 @@ uint32_t Config_Validate(const ag_config_t *cfg, uint32_t *unknowns);
 
 /** Maximum continuous current the shunt can carry at the configured derating: sqrt(P*derate/R). */
 float    Config_ShuntCurrentLimitA(const ag_current_sense_cfg_t *cs);
-
-/**
- * Describe a jaw driven by a screw: @p lead_m of jaw travel per motor turn, @p travel_m from fully open to fully
- * closed, @p efficiency of the screw (0 keeps the current value). Sets the ratio and the lever arm so that the
- * whole finger range maps onto the jaw travel; positions and limits in finger radians keep their meaning as
- * fractions of the travel. Call Config_Derive() afterwards.
- */
-void     Config_SetScrewJaw(ag_config_t *cfg, float lead_m, float travel_m, float efficiency);
 
 /**
  * Describe a finger on a pivot behind a gear reduction: motor turns per finger turn, pivot-to-pad distance in

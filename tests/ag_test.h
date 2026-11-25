@@ -35,5 +35,6 @@ void Test_Compliance(void);
 void Test_MotorSim(void);
 void Test_GripperSim(void);
 void Test_RefAngle(void);
+void Test_FrictionMap(void);
 
 #endif /* AG_TEST_H */

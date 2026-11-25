@@ -127,24 +127,15 @@ A real I2C AS5600 is supported too (`-DAG_ENCODER_AS5600=ON`, software I2C on th
 has never met a real device. Do not use it with this encoder board: it pulls the lines low against the encoder's
 push-pull outputs (that happened briefly during the diagnosis, without visible harm).
 
-## Vise (third-party design, reference only)
+## Mechanism
 
-The vise on the bench is a print of the **Tiny Vise Clamp** by VC Design, published on Printables:
-<https://printables.com/model/1562871-tiny-vise-clamp> (model 1562871, published 2026-01-23). The user had one
-printed already and reused it. It is not this project's design. The vise is unmodified: the only added part is
-a printed adapter of the user's own that couples the motor to the original screw (1:1, no gearing).
+The mechanism is the printed single finger in `mechanism/finger/` (30:1 spur gears, this project's own design;
+see its README for parts, assembly and numbers).
 
-Its files are under Printables' "Standard Digital File License": personal, non-commercial use, no sharing or
-redistribution of the files or of derivatives, no remixing, no hosting on other platforms or repositories.
-Consequences here:
-
-- **None of its files (STL, STEP, slicer projects, or modified versions of them) may be added to this
-  repository** or attached to the project page. Refer to the link above.
-- Photos and video of the printed vise in the article name the design and its author.
-- The firmware preset `AG_MECHANISM=vise1` holds only settings measured on this print (travel, currents,
-  limits); it contains nothing of the design.
-
-`mechanism/finger/` is this project's own design and is free of that restriction.
+A printed screw vise was tried before it and dropped on 2026-11-25: its screw took more torque than the motor
+may give outside a short free zone (engineering log, 2026-11-24). That vise is a third-party design, the **Tiny
+Vise Clamp** by VC Design (<https://printables.com/model/1562871-tiny-vise-clamp>), under a licence that forbids
+redistribution: none of its files are in this repository, and none may be added.
 
 ## Other parts on the bench (2026-11-22)
 

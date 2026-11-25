@@ -73,6 +73,13 @@ void AG_HAL_PwmKill(void)
 bool AG_HAL_DriverFault(void) { return s_driver_fault; }
 void AG_HAL_ClearHwTrip(void) { s_hw_oc = false; }
 uint32_t AG_HAL_TimeUs(void)  { return s_time_us; }
+void AG_HAL_IsrTime(float *last_us, float *max_us, uint32_t *overruns, bool reset)
+{
+    (void) reset;
+    if (last_us != NULL)  { *last_us = 0.0f; }
+    if (max_us != NULL)   { *max_us = 0.0f; }
+    if (overruns != NULL) { *overruns = 0u; }
+}
 void AG_HAL_DelayMs(uint32_t ms) { HostHal_RunMs(ms); }
 
 static size_t Ring_Free(size_t head, size_t tail) { return UART_RING - 1u - ((head - tail + UART_RING) % UART_RING); }

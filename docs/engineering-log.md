@@ -710,6 +710,294 @@ network as well and prints the address to type there (read-only, no password; wi
 this PC as before). Seen by the user on an iPad beside the bench [bench]. Windows Firewall has to let Python
 accept connections on the private network for it.
 
+*Offset calibration fault: an open ground [bench].* After the bench had been handled, `enable` failed with
+`offset_cal` about ten times, with one success in between. The current-loop trace frozen at the failure
+(`docs/data/2026-11-24-vise/offset-cal-fault-trace.csv`) shows, with the driver awake, all three sense outputs at
+2.165 V instead of 1.658 V and `VCC/11` reading 20.53 V instead of 15.10 V: the same +0.5 V on four different
+pins, i.e. the driver's ground half a volt above the board's. Asleep, the supply read a normal but noisy 14.2 V.
+The user re-seated the ground wires between the driver board and the FPB; calibration passes and the supply
+reads 15.0 V again. The fault message does not say what was measured; the trace had to be read for it.
+
+*Why the verdicts on the vise drifted [bench].* Over the afternoon the user reported soft objects showing as
+rigid. About 190 contacts in the display logs (events in `afternoon-*-events.txt`, unlabelled) and the stored
+contact traces show:
+- The stops are not spread along the travel. In every session they fall on positions exactly one screw turn
+  apart (for example 6.19, 12.49, 18.77, 25.07 rad at the motor), whatever was in the jaws.
+- With the jaws empty the load angle is not flat: averaged per quarter turn over five empty closes it reads
+  0.38, 0.16, 0.24, 0.21 and repeats every turn within 0.05 to 0.1 rad. On top of that the estimate ripples by
+  about +/-0.15 rad at twice the electrical frequency. So once per turn the friction alone brings the load angle
+  to 0.4 to 0.55, where the measuring window starts (0.45), and the stop level is 0.8.
+- The stops sit on the rising flank of that once-per-turn bump. An object that is being squeezed is therefore
+  stopped at the bump, and the window measures the bump's flank together with the object. Readings at one and
+  the same position came out as either 3.2 to 4.3 or 0.4 to 1.2 rad/A.
+The same pattern is already in the morning's log, when the two chosen objects happened to separate. So the
+class on this vise depends on where in the turn an object is met; the limits of 0.9 / 1.0 do not hold in general.
+What would address it: subtracting the empty-jaw load angle, learned along the travel, before the thresholds
+(not written); less runout between motor, adapter and screw; or the geared finger.
+
+*Friction map.* Written the same evening (`motor/friction_map.c`, switched on in the `vise1` preset). One closing
+move with the jaws empty averages the fast load-angle estimate per position bin (640 bins over the travel,
+0.047 rad each on the vise, about 37 samples a bin at 25 rad/s); afterwards the reflex and the rise measurement
+work on the excess over the learned level: stop at an excess of `exc_stop` (0.40 rad) or at the absolute level
+as before, measuring window from an excess of `exc_start` (0.15), start judged on a 1 ms average with a
+hysteresis of half the start level, torque into the object taken as Kt x I x (sin d - sin base) at both ends.
+The first close without a valid map is the learning pass and opens again by itself; `learn`, `fmap`.
+Simulation, with a friction that rises from 0.01 to 0.05 Nm and back in every 0.4 rad (learned level 0.01 to
+0.60 rad against a stop level of 1.0): without the map a 0.3 Nm/rad object read 0.16 to 0.57 rad/A depending
+on where in the period it was met, and a 60 Nm/rad object read "medium" once; with the map the soft object read
+0.42 to 1.9 (limit 0.15), the stiff one 0.000 at all four places, and the soft object was pressed in by 0.095 to
+0.12 rad everywhere instead of 0.11 to 0.25. Found on the way: the stepper model's detent ripple is tied to the
+rotor, not the field, and a map indexed by field position cannot take it out once the rotor lags (the test
+plant has none); and the default object damper of the plant puts more than half the motor's torque on the rotor
+at the instant of touching, whatever the stiffness, so the map tests use a spring with little damping.
+
+*Home of the session.* At the user's request: with `session_home` (on in `vise1`) the position of the first
+enable after a reset stays home; a later enable keeps it, keeps the map, and brings the jaw back to home if the
+stage went off somewhere else. Before, every enable took the position it found as the new open end, so a fault
+in the middle of a grip moved the working travel along the screw. Valid only because the screw holds the rotor
+while the stage is off. 649 checks pass. Not yet run on the vise.
+
+*First learning passes on the vise: the main loop starved [bench].* Three learning passes ran past the end of
+the travel (33.0, 33.05, 35.75 rad for 30) and stopped on the stiff place beyond it, where the gripper held as
+for any contact (the user: "the holding never leaves"). The log shows no telemetry row and no gripper tick for
+1.34 s, from the moment the estimate became usable to the stop: the end-of-travel check lives in the main loop,
+and the main loop was not being served. New console command `isr` (the port reads the PWM timer when the
+current-loop interrupt returns: time since the trough that triggered the conversion, last and longest, and
+periods it ran into):
+
+    build                               stage off   enabled, idle   opening move at 25 rad/s
+    -Og (as built until now)            16.6 us     45.3, peak 50.0      -
+    -O2                                 14.7        37.5                 -
+    -O2, observer not run               14.7        33.3 to 33.7         42.5 peak
+
+of a 50 us period. With -Og the interrupt had no time left; the learning pass added a little and it ran back to
+back. Changes: both build configurations use -O2; the flux observer is not run in the synchronous drive where
+the closed loop is never used (`control.observer_in_sync_drive`, off in the 2804 profile; unchanged elsewhere).
+Even so the interrupt takes up to 85 % of its period while moving: most of it is library trigonometry and the
+driver calls, and about 10 us pass before it starts (the conversion). To be reduced before anything is added.
+Also: a learning pass that meets something no longer holds; it opens again and the next close tries again.
+`jog <motor rad>` moves the jaw and makes the new place home (parking without turning the screw by hand); used
+at once, because the image was flashed while the jaw was held 35.75 rad from home and the reset lost that
+reference: `jog -35.75` brought it back in 2.2 s, not blocked. 663 checks pass.
+
+## 2026-11-25 — the finger is printed
+
+**Second run of the friction map on the vise** (`docs/data/2026-11-25/friction-map-run2-events.txt`; read from
+the log, the user gave no report on it). With the -O2 image the learning pass ran to the end of the travel and
+opened by itself, twice (after two resets): 1.6 s for 30 rad, as it should. Empty closes after it ended in
+"closed: no object detected". Three closes were stopped by a contact about 0.58 s into the move, at a load angle
+of 0.81 rad, where the learned level is 0.54 to 0.70 rad: that is the absolute limit (`load_angle_target` 0.8),
+reached with only 0.1 to 0.2 rad above the map, so no rise was measured and the class came out unknown. What was
+in the jaws is not recorded. To do on the vise: with a valid map the absolute limit has to sit above the learned
+level plus `exc_stop` at every place, or it stops the move on the screw's stiff spot before the excess can.
+The interrupt time during a learning pass (`isr`) was not read.
+
+**The finger mechanism is printed and assembled** (the user). The motor went onto it with the vise image still
+on the board, and "close" swung the finger to the open side. The user: "you need to invert the rotation to open
+and close". The same log gives a first friction figure for the gears: load angle while moving at 25 rad/s and
+0.5 A, 0.07 rad on average and 0.23 at most, against 0.15 to 0.5 on the screw. As torque (Kt x I x sin) that
+is about 1.3 mNm on average and 4 mNm at most, acceleration included; the screw took 6 to 7 mNm.
+
+Change: the `finger30` preset closes with negative motor rotation (`closing_direction = -1`; still overridden by
+`AG_MECH_CLOSING_DIR`). No test had ever run the gripper with that sign, so there is one now: the same grip both
+ways round on a mirrored plant, four object positions, a stiff and a soft object each. All 16 are classed
+right; the means agree (stiff 0.019 rad/A forward, 0.017 reversed; soft 0.31 and 0.24, single soft readings
+spread from 0.17 to 0.6 either way). 970 checks pass. Flashed `build/ra6t3_finger` after looking at the state
+first (holding, closed on nothing: `disable`, then flash); the board answers `closing_dir=-1`. Not yet run on
+the finger: direction, homing against the post, the stop at the wall, and the class limits (3 and 10 rad/A
+are the bare-rotor placeholders) are all still to be seen.
+
+**First closes of the finger with its own image** (`docs/data/2026-11-25/finger-first-run-events.txt`; the user:
+"Yes, closes right"). Operated with the button, finger parked by hand at the post before the enable, no `home`.
+From the log, objects not labelled:
+
+- Direction right; every close and release ran its full course, no fault, nothing blocked. A release ends
+  within 0.15 rad (motor) of where the close started, by the encoder.
+- Friction at the finger's own settings (0.3 A, 20 rad/s): load angle 0.19 to 0.26 rad while moving in the first
+  session, 0.09 to 0.20 in the second, that is 1 to 3 mNm of the 11 mNm available.
+- Empty closes meet the wall 35.4 to 36.0 rad from the post; the configured travel is 36.1 rad. Four of five
+  were stopped by the wall as a contact (reading 7.1, 7.6, 8.2, 8.1 rad/A, class "medium"), one reached the end
+  of the travel first ("closed: no object detected"). The wall sits exactly on the limit, so which of the two
+  happens is chance. The travel should end short of the wall, so that closing on nothing always says so.
+- Closes on objects stopped 15.5 to 29.7 rad from the post and read 3.1, 9.5, 10.1, 10.3, 10.5 and 18.6 rad/A,
+  all with a measured rise (0.5 to 2.4 rad of field travel between load angles of 0.41 and 1.02). A factor of
+  six between the lowest and the highest, on the first day, with the stop level and window of the bare rotor.
+  The wall reads softer than the stiffest object: it is not the floor of the mechanism.
+- During one hold of 216 s the rotor ended 5.3 rad back from where it stopped (six electrical turns). Not
+  explained: pushed by hand, or the grip slipping back after the current came down.
+
+Next: a labelled run (empty, hard, soft) for the class limits, and the shorter travel.
+
+**Labelled run 1 on the finger** (`docs/data/2026-11-25/finger-labelled-run-1-events.txt`; the user: "Done, in
+order": three empty closes, three on the hard object, three on the soft one). Stop position is the encoder's
+travel from the post, in motor rad.
+
+    close        stop at    rise travel   reading     class given
+    empty 1-3    36.1       -             -           no object (end of travel, wall not met)
+    hard 1       25.95      1.34 rad      9.65 rad/A  medium
+    hard 2       25.99      1.38          9.97        medium
+    hard 3       26.00      1.40          9.73        medium
+    soft 1       26.01      2.46          17.30       soft
+    soft 2       27.47      0.65          3.94        medium
+    soft 3       23.78      1.56          10.82       soft
+
+The hard object repeats within 3 % and stops within 0.05 rad of the same place. The soft one does not: three
+different stop positions over 3.7 rad (6 mm at the pad) and readings on both sides of the hard object's. The
+20 Hz telemetry agrees with the readings: in soft 1 and 3 the load angle climbs over 5 to 6 rad of travel before
+the stop, in soft 2 it stays at the running level until 1.5 rad before it, as on the hard object. So soft 2 was
+a stiff contact as far as the motor can tell, 1.5 rad further in than the hard object's surface. No limits can
+be set from this run.
+
+Two things it shows. The hard object reads 9.7 rad/A, not near zero: 1.35 rad of field travel (2.2 mm at the
+pad) for a rise of 2.5 N. That is give in the mechanism or in how the object sits, and it is as large as what
+the soft object adds; the bare wall read 7 to 8 and two contacts read 3 to 4, so it is not one constant. And
+the window (load angle 0.41 to 1.0, about 1.2 to 3.7 N at the pad) starts after most of a soft object's give is
+over.
+
+The user, asked afterwards: the hard object is a solid block and nothing on the finger or the wall is padded;
+the soft object is a sponge, and it moved or tipped during the grips. So the 9.7 rad/A is the printed mechanism
+itself (arm, pillars, teeth) giving about 2 mm at the pad under 2.5 N, and the scatter of the soft readings is
+at least partly the sponge not being in the same place twice. A sponge also flattens under less than the 1.2 N
+at which the window opens, which is the opposite of the vise, where the screw's friction hid the start and its
+force was large. To try in this order: the same run with both objects set against the wall and the sponge kept
+from tipping; if the sponge still does not stand clear of the block, the friction map on the finger, so that
+the window can open just above the running level (0.15 to 0.25 rad here) instead of at 0.41.
+
+Five more grips followed before anything was changed, not labelled: 21.8, 8.5, 8.9, 33.9 and 10.04 rad/A. The
+last one stopped where the block stops and was classed "soft", being just over the placeholder limit of 10.
+Provisional limits set on the console (lost at a reset, not in the preset yet): `rigid_thr` 12, `soft_thr` 14.
+They put every labelled block reading (9.65 to 9.97) on the rigid side and the sponge's good grip (17.3) on
+the soft side; the sponge's other two labelled grips (3.9, 10.8) would still read rigid.
+
+**Labelled run 2** (`docs/data/2026-11-25/finger-labelled-run-2-events.txt`; the user: "Done, in order"), both
+objects set against the wall, sponge kept from tipping:
+
+    close       stop at    rise travel   reading     class with 12 / 14
+    block 1     25.69      1.12 rad      7.92 rad/A  rigid
+    block 2     25.86      1.14          7.52        rigid
+    block 3     25.82      1.13          7.30        rigid
+    sponge 1    23.71      2.76          19.88       soft
+    sponge 2    23.72      2.38          17.19       soft
+    sponge 3    23.75      1.86          12.62       medium (no verdict)
+    sponge 4    20.74      2.07          15.17       soft
+    sponge 5    21.63      2.43          17.92       soft
+
+No wrong verdict, one grip without one. Set against the wall the block reads 7.3 to 7.9 (9.65 to 10.04 when
+it stood free: the rest was the block being pushed to the wall), the sponge 12.6 to 19.9, and its first three
+stops are within 0.04 rad of each other. Into the `finger30` preset: `rigid_thr` 11.0, `soft_thr` 11.5 (between
+the highest block reading of the day, 10.04, and the lowest sponge reading of this run, 12.62: about 10 % of
+room on either side, which is not much), and the travel ends 34 rad from the post instead of 36.1, short of the
+wall. The window and the stop level are still those of the bare rotor. 970 checks pass; flashed with the board
+open at the post. To be confirmed by a run with this image.
+
+**Confirmation run with that image** (`docs/data/2026-11-25/finger-confirmation-run-events.txt`; the user: "Some
+were wrong"). Three empty closes, three on the block, five on the sponge:
+
+    close       at s      stop at   rise travel   reading     verdict
+    empty 1-3             34.05     -             -           no object (end of travel, short of the wall)
+    block 1     385.7     26.92     2.26 rad      15.97       soft    (wrong)
+    block 2     392.7     27.34     1.56          11.29       none
+    block 3     398.3     27.35     1.04          7.36        rigid
+    sponge 1    409.7     19.67     2.00          14.34       soft
+    sponge 2    414.0     19.80     1.88          13.47       soft
+    sponge 3    417.4     19.81     1.08          7.60        rigid   (wrong)
+    sponge 4    421.6     19.84     1.23          8.24        rigid   (wrong)
+    sponge 5    427.5     22.58     2.55          18.23       soft
+
+Empty closes are right now: all three end at the travel limit, before the wall. The three wrong verdicts are
+not noise in the reading; the telemetry shows the load doing what the reading says.
+Block: the first grip stopped 0.4 rad short of the next two, with the load climbing over the last 3 rad of
+travel; the second still climbed over 2.5 rad; only the third shows the short rise of a seated block. The block
+was being pushed home by the first two grips (it also stops 1.5 rad further in than in run 2, so it stood
+differently). Sponge: grips 1 to 4 came 3.5 to 4.3 s apart instead of ten. In 1 and 2 the load starts to climb
+4 rad before the stop, in 3 and 4 only 2 to 3 rad before it, as on the block: the sponge had not sprung back,
+and a sponge that is still squashed is a stiff object to this finger. Grip 5, after it was put back, reads
+18.2 again.
+
+So the readings follow the object; what the demonstration lacks is objects that are the same every time. The
+block has to stand flat against the wall before the close, and the soft object has to recover between grips
+(ten seconds for this sponge, or something springier). Limits unchanged.
+
+**That was half of it: the window itself restarts on ripple.** The repeat (`finger-repeat-run-events.txt`; two
+block grips, five on the sponge, 4 to 5 s apart again) gave block 8.6 and 3.0, sponge 11.6, 8.5 (rigid, wrong),
+11.5 (no verdict), 17.7 and 15.7. This time the first four contacts were read back from the board at 2.5 kHz
+(`tools/contact_dump.py`, `docs/data/2026-11-25/finger_ct_1..4.csv`), and they show what the 20 Hz telemetry
+hides:
+
+- While the gears run free the fast estimate of the load angle sits at 0.35 to 0.55 rad and ripples by about
+  0.1 rad (the telemetry's slower figure says 0.15 to 0.25). The fixed start of the measuring window, 0.41 rad
+  with 0.05 of hysteresis, lies inside that band.
+- On the block the load angle steps to 0.7, stays there for 35 ms while the mechanism takes up its 1.3 rad, and
+  then runs up to the stop. One dip to 0.35 in the middle (block 2) restarted the window: 0.49 rad of travel
+  instead of 1.3, reading 3.0 instead of 8.6.
+- On the sponge it wanders between 0.41 and 0.68 for the whole 93 ms of the trace, and the telemetry shows the
+  load raised for 3.5 rad before the stop in both grips. In the grip that read "rigid" the window restarted at
+  a dip 62 ms before the stop and counted 1.2 rad, a block's worth.
+
+So the reading was decided by where the last dip fell, on both objects. The bare rotor, which these settings
+come from, runs free at a load angle near zero; the vise has the same problem and got the friction map for it.
+Replaying the four traces (level taken as 0.41, stop 0.6 above it): with the window started 0.15 above the
+level on a 3 ms average and dropped only when that average is back on the level, the block gives 1.04 and
+1.18 rad and both sponge grips more than 1.8 (the length of the trace; about 3.5 by the telemetry). With the
+hysteresis at half the start level, as on the vise, the sponge still restarts and gives 1.0.
+
+Changes: two settings for the map's window, `exc_drop` (fraction of the start level the average must fall to
+drop a started measurement; 0.5 as before, 1 on the finger) and `exc_lpf` (cutoff of that average; 160 Hz as
+before, 50 Hz on the finger). The `finger30` preset turns the friction map on with automatic learning, stop
+0.6 rad above the level, and first-guess limits of 15 and 19 rad/A. New tests: the map with these settings,
+and for the first time the map on a mechanism that closes with negative rotation. 1058 checks pass. The ripple
+itself is not in the simulation (its detent torque upsets the learning pass), so the evidence is the replay and
+whatever the next run shows. Flashed with the board open at the post.
+
+**First run with the friction map on the finger [bench]** (`docs/data/2026-11-25/finger-map-run-events.txt`,
+traces of the first four contacts after the last reset in `finger_map_ct_*.csv`). The learning pass works in
+this direction: 34 rad out and back in 4 s, `fmap` afterwards valid with 636 bins from 0.21 to 34.00 rad, level
+-0.054 / 0.139 / 0.331 rad (lowest / mean / highest). So the free-running level moves by 0.38 rad along the
+travel, more than twice the 0.15 rad at which the measurement starts: one fixed level could not stand in for the
+map. Three closes on nothing after a learning pass all ended `closed: no object detected`.
+
+The run was not made in the order asked and the objects were not noted grip by grip, so the readings are
+grouped by the verdict the board gave; the user reports that LED2 matched the object on every grip.
+
+| Verdict | Grips | Reading, rad/A | Travel in the window, rad | Stopped at, rad |
+|---|---|---|---|---|
+| rigid | 6 | 6.4, 11.0, 12.0, 12.1, 12.3, 13.9 | 0.68 to 1.45 | 23.3 to 27.6 |
+| none | 2 | 17.1, 17.5 | 1.64, 1.68 | 25.6, 29.2 |
+| soft | 11 | 21.3, 22.9, 25.1, 26.9, 27.4, 30.2, 31.6, 37.5, 40.2, 47.8, 58.0 | 1.82 to 5.56 | 18.1 to 25.2 |
+
+Nothing between 13.9 and 17.1 or between 17.5 and 21.3, so the limits of 15 and 19 stay. What the two grips
+without a verdict were is not known (one stopped where the block does, one 3.5 rad further in). Five of the six
+rigid readings lie between 11.0 and 13.9, which is the mechanism's own give (about 1.3 rad at the motor) and
+agrees with the replay; the spread that the old window had on the block (3 to 16) is gone.
+
+Interrupt time over the whole session including a learning pass: `isr` reports 33 us for the last pass, 45 us
+at most, of a 50 us period, no overrun. That is 10 % of margin at -O2.
+
+The board restarted once during this session, 53 minutes after the flash, while it stood open and idle at
+0.1 A (the log goes from t = 3179 s to t = 0 with no fault line). The firmware has no watchdog and no software
+reset, so this was the reset pin or the supply; not explained. After it the first close was a learning pass
+again, as it should be.
+
+**The vise is dropped** (the user's decision). The finger is the project's only mechanism. Removed: the
+`vise1` build preset, the `vise` console command with `Config_SetScrewJaw`, `jaw_m_per_rad`, `jaw_mm=` in
+`status`, and the build options `AG_SCREW_LEAD_MM`, `AG_JAW_TRAVEL_MM`, `AG_SCREW_EFFICIENCY`; the vise sections
+of `bringup.md` (replaced by the finger's procedure) and `hardware.md` (now a short note with the credit). Kept,
+because they are not tied to the vise: the friction map (the finger depends on it), `jog`, and `session_home`
+(off for the finger). The entries above and the data in `docs/data/2026-11-24-vise/` stay as the record of why
+the map exists and where several settings came from. The last state with the vise in it was never committed; it
+is in `build/before-vise-removal.patch` (a diff against commit 9e0e613, outside version control). 1046 checks
+pass (the twelve fewer are the screw-jaw tests); the `finger30` and bare-motor images build. The finger image
+built from this state was flashed afterwards with the board open at the post: it comes up disabled, `fmap` on
+and not yet valid, limits 15 / 19, closing direction -1, and `vise` is an unknown command.
+
+**Check of that image [bench]** (`docs/data/2026-11-25/finger-cleaned-image-check-events.txt`). Learning pass,
+then four grips and a close on nothing; the user reports LED2 matched. Readings: 14.7 rigid (stop at 28.4 rad),
+16.2 no verdict (23.9 rad), 25.3 and 28.0 soft (22.6 and 22.5 rad), then `closed: no object detected`. Which
+object the grip without a verdict held was not noted. The rigid reading is the highest so far for a rigid
+verdict and lies 0.3 under the limit, so the block's readings now span 6.4 to 14.7: the limit of 15 has almost
+no margin on that side. Left as it is, because the three readings without a verdict so far (16.2, 17.1, 17.5)
+sit directly above it and a dark LED is better than a wrong one.
+
 ## Open items
 
 - [ ] Check the wiring against `hardware.md`: IN2/IN3 or CS2/CS3 are crossed (built with `AG_SENSE_SWAP_VW`).
@@ -727,25 +1015,32 @@ accept connections on the private network for it.
 - [ ] Demo mode works on the bare rotor with a hand (4 of 4 labelled grabs classed correctly). Repeat on the
       mechanism with real objects and set the thresholds there.
 - [ ] Abrupt stops are classed rigid without a figure (seen twice on hardware, no simulation test). On the
-      vise: check that hard objects read rigid one way or the other, and run a longer soak with the debounce
-      hold (8 cycles so far) before relying on it.
+      finger no stop has been abrupt so far (19 contacts); run a longer soak with the debounce hold (8 cycles so
+      far) before relying on it.
 - [ ] The software-I2C AS5600 driver has never met a real device; the Z index is unused.
 - [ ] Current resolution with 0.15 V/A is 5.4 mA/count: decide on oversampling once real noise is seen.
 - [ ] L298N stepper path: per-leg shunts on the two sense pins of each chip (4 signals, only 3 PGA inputs) or one
       shunt per bridge read unsigned; saturation-drop compensation in the voltage model; `config.c` stepper
       default topology; the HAL's fixed trough sampling.
 - [ ] **[bench]** Fault trap with outputs enabled.
-- [ ] **Vise:** friction 6 to 7 mNm running, more than 11 mNm to break away; a full-torque stop locks the
-      screw beyond what the motor can release. Find a closing current and stop level that release at 0.8 A, or
-      add a gear stage. Re-measure with `tools/friction_probe.py` after every mechanical change.
-- [ ] Finger mechanism: print, fit test, first run by the procedure in `mechanism/finger/README.md`; then
-      class limits on real objects and a soak test with contacts.
+- [x] Vise: dropped on 2026-11-25 in favour of the finger (friction, locking, class limits and the absolute
+      stop level with the map were all still open on it).
+- [x] Finger mechanism: runs with its own preset and the friction map; block and sponge told apart on LED2
+      (2026-11-25).
+- [ ] Finger: a labelled run in a fixed order (the readings of 2026-11-25 are grouped by verdict only), a soak
+      test with contacts, and other objects than a block and a sponge.
+- [ ] Interrupt time reaches 45 of 50 us on the finger image (`isr`). Find what the longest pass does before
+      anything is added to the fast loop.
+- [ ] One unexplained restart of the board while idle (2026-11-25, 53 minutes after a flash). If it happens
+      again, read the reset flags (RSTSR0/1/2) before anything else.
+- [x] The finger image built after the vise was removed is flashed and checked on the bench (2026-11-25).
+- [ ] Finger class limits: a rigid reading of 14.7 against the limit of 15, and three readings of 16 to 17.5
+      whose object is not known. The labelled run in a fixed order decides where the limits belong.
 - [ ] Repeat the temperature measurement with the motor in its printed mount (`tools/thermal_hold.py`): free
       air gave +13 to +18 K after nine minutes at 0.5 A.
-- [ ] Long-hold current reduction: seen in simulation only; on the vise set it for a self-holding screw.
+- [ ] Long-hold current reduction: seen in simulation only.
 - [ ] `ident` reads R about 0.15 ohm high (it divides by the test current with the 36 mV offset included): use
       two current levels.
-- [ ] Vise: screw lead and jaw travel into the build; closing direction; class limits on real objects.
 - [ ] **[bench]** LED1 heartbeat by eye. UART on D0/D1 is untested and no longer needed for bring-up.
 
 - [ ] **[bench]** PGA differential-mode register sequence (`Pga_ConfigureDifferential`) and the offset after

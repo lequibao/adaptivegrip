@@ -16,8 +16,9 @@ algorithm choices is in [reports/Sensorless gripper motor control RA6T3.md](repo
 | `firmware/src/` | Portable core (C11, no vendor headers): d/q current control, synchronous (I/f) field drive, back-EMF load-angle estimator, flux observer + PLL, flux odometer for standstill load-angle tracking, contact reflex, gripper state machine, compliance probe, command/telemetry, faults. |
 | `firmware/port/ra6t3/` | FPB-RA6T3 port on FSP 5.4.0 (the version Renesas' own FPB-RA6T3 example uses; its static linker script is reused): GPT PWM (three-phase or dual H-bridge), ADC with PGA and sample-and-hold triggered at the carrier trough, POEG kill path, SCI UART, AGT tick. Generated configuration headers, vector table, pin table, linker scripts, CMake. |
 | `firmware/port/host/` | Host HAL with a motor + object plant model so the whole control chain runs and is regression tested on a PC. |
-| `tests/` | 464 checks: math, current scaling, configuration, contact detection, compliance, motor-level simulation (stepper and BLDC), full gripper cycles on rigid and soft objects, fault path. |
+| `tests/` | 1046 checks: math, current scaling, configuration, contact detection, compliance, motor-level simulation (stepper and BLDC), full gripper cycles on rigid and soft objects, fault path. |
 | `tools/` | `fspgen.py` (FSP config headers from the pack XML without the GUI), `fetch_fsp.py` (download/assemble FSP sources), simulation and experiment runners; bench tools through the board's own debug probe: `flash.py`, `rtt_console.py` (console and logging), `contact_dump.py` (what happened around each contact), `trace_dump.py` (current loop), `stack_mark.py`, `make_grab_figures.py` (results page), `live_display.py` (live page for an audience: state, verdict of the last grab, load angle), `thermal_hold.py` (winding temperature rise during a long hold), `soak_test.py` (unattended close/release cycles with every cycle checked), `friction_probe.py` (how much current it takes to turn the mechanism). |
+| `mechanism/finger/` | The printed single-finger mechanism (30:1 spur gears): FreeCAD script, printable files, assembly. Build the firmware for it with `-DAG_MECHANISM=finger30`. |
 | `docs/` | [hardware.md](docs/hardware.md) wiring and pin tables, [bringup.md](docs/bringup.md) step-by-step procedure, [engineering-log.md](docs/engineering-log.md). |
 
 ## How it works (short)
@@ -81,9 +82,9 @@ SCI0 (Arduino D0/D1, 115200 8N1) through a 3.3 V USB-UART adapter.
 
 `enable disable home open close hold release status faults clear_fault ident set_current <A> set_torque <Nm>
 set_speed <rad/s> set_force <N> telemetry on|off|header set <param> <value> get <param> params verify_motor
-verify_geometry enc [zero|scan] ctrace [clear] vise [<lead_mm> <travel_mm> [efficiency]] help`. `set_force` is
-accepted only once the force estimate is meaningful. `vise` describes a jaw on a screw (see
-[bringup.md](docs/bringup.md), section 1d).
+verify_geometry enc [zero|scan] ctrace [clear] learn fmap [clear] jog <rad> isr help`. `set_force` is
+accepted only once the force estimate is meaningful. `learn` and `fmap` belong to the friction map of the
+finger mechanism (see [bringup.md](docs/bringup.md), section 1d).
 
 ## Status
 

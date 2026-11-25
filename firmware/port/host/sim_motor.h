@@ -47,6 +47,10 @@ typedef struct
     float current_noise_a;  /**< Gaussian-ish noise std added to each shunt sample. */
     float offset_error_a;   /**< Static offset error injected per channel (amps). */
     uint8_t substeps;       /**< Electrical sub-steps per PWM period. */
+    float bump_nm;          /**< Extra Coulomb friction that comes and goes with position (a screw that binds
+                                 once per turn): peak value, 0 = none. */
+    float bump_period_rad;  /**< Mechanical period of that friction. */
+    float bump_phase_rad;   /**< Position of a peak. */
 } sim_params_t;
 
 typedef struct

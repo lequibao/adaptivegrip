@@ -87,6 +87,12 @@ typedef struct
     bool               probe_done;          /**< The compliance probe has run for this grip (it runs once). */
     bool               reload_requested;    /**< HOLD: re-load the object at the new current (soft objects). */
     float              approach_from_a;     /**< APPROACH: current when the close was commanded (for the ramp). */
+    bool               learning;            /**< APPROACH: this close is the learning pass of the friction map. */
+    bool               session_home_set;    /**< An enable since the reset has defined home (mechanics.session_home). */
+    bool               learn_requested;     /**< The next close is to be a learning pass (`learn`). */
+    float              map_current_a;       /**< Approach current, speed and acceleration the map was learned at. */
+    float              map_speed_rad_s;
+    float              map_accel_rad_s2;
     float              hold_relax_at_s;     /**< HOLD: time in the state at which the current is taken down. */
     float              loaded_current_a;    /**< Current at which the field was last loaded to load_angle_target. */
     float              delta_now;           /**< Tracked standstill load angle (electrical rad). */
@@ -119,6 +125,13 @@ bool  Gripper_SetTorque(gripper_t *g, float torque_nm);
 bool  Gripper_SetForce(gripper_t *g, float force_n);
 /** Approach speed (motor mechanical rad/s, 0 = default). */
 bool  Gripper_SetSpeed(gripper_t *g, float speed_rad_s);
+/** Friction map: forget what was learned and make the next close a learning pass (jaws empty). Only while
+ *  open, and only with the map switched on (grip.friction_map_enabled). */
+bool  Gripper_RequestLearn(gripper_t *g);
+/** Move home: the jaw goes @p motor_rad from where it stands (positive = closing) with the opening move's
+ *  current and contact protection, and that place is home from then on. For parking a mechanism that must
+ *  not be turned by hand. Only while open; at most 1.5 times the travel. */
+bool  Gripper_Jog(gripper_t *g, float motor_rad);
 /** Periodic update at rates.gripper_loop_hz. */
 void  Gripper_Tick(gripper_t *g);
 const gripper_status_t *Gripper_Status(const gripper_t *g);

@@ -333,6 +333,79 @@ static float DynamicModeTest(float object_k, ag_object_class_t expected_class)
     return gs->compliance.relative_compliance;
 }
 
+/**
+ * One grip on a mechanism that closes with positive (dir = +1) or negative motor rotation (the printed finger
+ * turned out that way, 2026-11-25). For -1 the plant is mirrored: object and open stop change sides. Homing must
+ * go to the stop, closing to the object, the finger angle must count up while closing either way, and the object
+ * must be classed the same. Returns the reading in rad/A.
+ */
+static float DirectionGripTest(float dir, float object_at, float object_k, ag_object_class_t expected_class)
+{
+    SetupApp(object_k, true);
+    g_app.cfg.mechanics.closing_direction     = dir;
+    g_app.cfg.grip.hold_after_contact         = true;
+    g_app.cfg.grip.compliance_probe_enabled   = false;
+    g_app.cfg.grip.dynamic_compliance_enabled = true;
+    g_app.cfg.grip.compliance_rigid_threshold = 0.12f;
+    g_app.cfg.grip.compliance_soft_threshold  = 0.15f;
+
+    sim_params_t p;
+    Sim_DefaultParams(&p, &g_app.cfg);
+    CHECK(p.closing_direction == dir);
+    p.object_present = true;
+    p.object_angle   = dir * object_at;
+    p.object_k       = object_k;
+    p.stop_present   = true;
+    p.stop_angle     = -0.25f * dir;
+    Sim_Init(&s_sim, &g_app.cfg, &p);
+    HostHal_AttachSim(&s_sim);
+
+    Cmd("enable");
+    CHECK(RunUntilState(GRIPPER_OPEN, 2000) == GRIPPER_OPEN);
+    Cmd("home");
+    CHECK(RunUntilState(GRIPPER_HOMING, 50) == GRIPPER_HOMING);
+    CHECK(RunUntilState(GRIPPER_OPEN, 4000) == GRIPPER_OPEN);
+    CHECK_MSG(g_app.gripper.homed, "msg=%s", g_app.gripper.status.message);
+    CHECK_MSG(fabsf(dir * s_sim.theta_m - (g_app.cfg.grip.homing_backoff_rad - 0.25f)) < 0.08f,
+              "after homing the rotor is at %g, the open stop at %g", (double) s_sim.theta_m, (double) p.stop_angle);
+
+    Cmd("close");
+    uint32_t hold_ms = 0u;
+    bool saw_grip = false;
+    for (uint32_t t = 0; t < 6000u && hold_ms < 1000u; t += 5u)
+    {
+        HostHal_RunMs(5); App_Step(); Drain();
+        if (g_app.gripper.state == GRIPPER_GRIP) { saw_grip = true; }
+        hold_ms = (g_app.gripper.state == GRIPPER_HOLD) ? hold_ms + 5u : 0u;
+    }
+    const gripper_status_t *gs = Gripper_Status(&g_app.gripper);
+    CHECK_MSG(hold_ms >= 1000u, "state=%s msg=%s", Gripper_StateName(g_app.gripper.state), gs->message);
+    CHECK(!saw_grip);
+    CHECK(!gs->no_object);
+    CHECK_MSG(dir * s_sim.theta_m > object_at - 0.1f, "rotor at %g, the object at %g", (double) s_sim.theta_m, (double) p.object_angle);
+    CHECK_MSG(gs->contact_finger_angle_rad > 0.5f, "contact at a finger angle of %g", (double) gs->contact_finger_angle_rad);
+    CHECK(s_sim.object_force_proxy > 0.0f);
+    /* Either the rise was measured, or the stop was too abrupt to measure, which only a stiff object does. */
+    CHECK_MSG(gs->compliance.valid || (g_app.motor.latch_abrupt && (expected_class == AG_OBJECT_RIGID)),
+              "rise not captured: travel=%g d0=%g d1=%g", (double) g_app.motor.latch_rise_travel_rad,
+              (double) g_app.motor.latch_rise_delta0, (double) g_app.motor.latch_rise_delta1);
+    CHECK_MSG(gs->object_class == expected_class, "class=%s relative=%g rad/A",
+              Compliance_ClassName(gs->object_class), (double) gs->compliance.relative_compliance);
+    if (g_contact_trace.used >= 1u)
+    {
+        CHECK(g_contact_trace.slot[g_contact_trace.used - 1u].direction == ((dir > 0.0f) ? 1 : -1));
+    }
+    CHECK_MSG(Fault_Get() == 0u, "faults=0x%lx", (unsigned long) Fault_Get());
+    float reading = gs->compliance.relative_compliance;
+
+    Cmd("release");
+    CHECK(RunUntilState(GRIPPER_OPEN, 4000) == GRIPPER_OPEN);
+    CHECK(s_sim.object_force_proxy == 0.0f);
+    CHECK_MSG(fabsf(dir * s_sim.theta_m - (g_app.cfg.grip.open_angle_rad - 0.25f)) < 0.08f, "open at %g msg=%s",
+              (double) s_sim.theta_m, g_app.gripper.status.message);
+    return reading;
+}
+
 /* Press the user button for 100 ms, then let go for 100 ms. */
 static void PressButton(void)
 {
@@ -487,6 +560,29 @@ void Test_GripperSim(void)
     float c_soft  = DynamicModeTest(0.3f, AG_OBJECT_SOFT);
     CHECK_MSG(c_soft > 2.0f * c_rigid, "soft %g rad/A is not clearly above rigid %g rad/A", (double) c_soft, (double) c_rigid);
 
+    /* The same grips both ways round, at four object positions each: every one must be classed right, and the
+     * readings must not depend on the direction. A single stiff grip reads anywhere from 0 to about 0.08 rad/A
+     * (the estimator's lag, see above), so the directions are compared on their averages. */
+    TEST_SUITE("gripper_sim: mechanism that closes with negative rotation");
+    float sum[2][2] = { { 0.0f, 0.0f }, { 0.0f, 0.0f } };
+    for (int d = 0; d < 2; d++)
+    {
+        for (int k = 0; k < 4; k++)
+        {
+            float dir = (d == 0) ? 1.0f : -1.0f;
+            float at  = 0.74f + 0.04f * (float) k;
+            sum[d][0] += DirectionGripTest(dir, at, 60.0f, AG_OBJECT_RIGID);
+            sum[d][1] += DirectionGripTest(dir, at, 0.3f, AG_OBJECT_SOFT);
+        }
+    }
+    CHECK_MSG(fabsf(sum[1][0] - sum[0][0]) / 4.0f < 0.03f, "stiff object: %g rad/A forward, %g reversed (mean of 4)",
+              (double) (sum[0][0] / 4.0f), (double) (sum[1][0] / 4.0f));
+    /* Single soft readings spread from 0.17 to 0.6 rad/A in either direction, so four of them agree to a
+     * factor, not to a percentage. */
+    CHECK_MSG((sum[1][1] < 1.6f * sum[0][1]) && (sum[0][1] < 1.6f * sum[1][1]),
+              "soft object: %g rad/A forward, %g reversed (mean of 4)", (double) (sum[0][1] / 4.0f), (double) (sum[1][1] / 4.0f));
+    CHECK((sum[0][1] > 5.0f * sum[0][0]) && (sum[1][1] > 5.0f * sum[1][0]));
+
     TEST_SUITE("gripper_sim: rigid object");
     CycleTest(60.0f, AG_OBJECT_RIGID, true, 0.12f);
     TEST_SUITE("gripper_sim: soft object");
@@ -551,21 +647,9 @@ void Test_GripperSim(void)
     Cmd("disable");
     CHECK(RunUntilState(GRIPPER_DISABLED, 100) == GRIPPER_DISABLED);
 
-    /* A jaw on a screw, described on the console: 1.25 mm per turn, 30 mm of travel. This set-up has a finger
-     * range of 1.5 rad, so 20 mm of jaw per finger radian and a ratio of 2 pi * 20 / 1.25 = 100.53. */
-    Cmd("vise");
-    memset(tx, 0, sizeof(tx)); HostHal_ReadTx(tx, sizeof(tx) - 1u);
-    CHECK_MSG(strncmp(tx, "ok vise not set", 15) == 0, "tx=%.80s", tx);
-    Cmd("vise 1.25 30 0.3");
-    memset(tx, 0, sizeof(tx)); HostHal_ReadTx(tx, sizeof(tx) - 1u);
-    CHECK_MSG(strncmp(tx, "ok vise ratio=100.53 travel_mm=30.00 mm_per_motor_rev=1.250 efficiency=0.30", 75) == 0, "tx=%.160s", tx);
-    CHECK_NEAR(g_app.cfg.mechanics.motor_to_finger_ratio, 100.531f, 0.01);
+    /* The status line is the longest reply: it must arrive whole. */
     Cmd("status");
     memset(tx, 0, sizeof(tx)); HostHal_ReadTx(tx, sizeof(tx) - 1u);
-    CHECK_MSG(strstr(tx, " jaw_mm=") != NULL, "tx=%.400s", tx);
+    CHECK_MSG(strncmp(tx, "ok state=", 9) == 0, "tx=%.80s", tx);
     CHECK_MSG(tx[strlen(tx) - 1u] == '\n', "status line cut short (%u chars)", (unsigned) strlen(tx));
-    Cmd("vise 0 30");
-    memset(tx, 0, sizeof(tx)); HostHal_ReadTx(tx, sizeof(tx) - 1u);
-    CHECK(strncmp(tx, "err", 3) == 0);
-    CHECK_NEAR(g_app.cfg.mechanics.motor_to_finger_ratio, 100.531f, 0.01);   /* a bad line changes nothing */
 }

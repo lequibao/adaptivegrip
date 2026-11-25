@@ -1,10 +1,13 @@
 # Single-finger mechanism for the 2804 motor
 
-A printed replacement for the screw vise: the motor turns a finger through two stages of spur gears (30:1) and
-the finger closes against a fixed wall above a small table. Only rotating joints, all back-drivable, so nothing
-can lock the way the screw did, and the friction the motor sees is a small fraction of its torque.
+The project's mechanism: the motor turns a finger through two stages of spur gears (30:1) and the finger closes
+against a fixed wall above a small table. Only rotating joints, all back-drivable, so nothing can lock, and the
+friction the motor sees is a small fraction of its torque. (A printed screw vise was tried first and dropped:
+its screw took 6 to 7 mNm to turn and locked under load.)
 
-Designed 2026-11-24, **not printed or tried yet**. The model is `build.py` (FreeCAD script, every dimension is a
+Designed 2026-11-24, printed and assembled 2026-11-25, and running with its own firmware image since the same
+day: the finger closes with negative motor rotation, the gears take 1 to 3 mNm to turn of the 11 mNm
+available, and a solid block and a sponge are told apart on LED2. The model is `build.py` (FreeCAD script, every dimension is a
 named number at the top); the printable files are in `out/`.
 
     "C:\Program Files\FreeCAD 1.1\bin\freecadcmd.exe" mechanism/finger/build.py
@@ -75,10 +78,20 @@ the stub without rattling. If the ring is tight, raise `BORE` in `build.py` (6.3
 ## Firmware for it
 
 The build option `-DAG_MECHANISM=finger30` sets the ratio (30), the pad radius (48 mm), the swing (69 degrees),
-an assumed gear efficiency of 80 % and an approach acceleration of 100 rad/s2 (at speed after 4 degrees of
-finger travel). Everything else is the bare-rotor set-up, which is the point of this mechanism: 0.3 A and
-20 rad/s for the approach, stop at a load angle of 1.0 rad, no separate release current. The image is built in
-`build/ra6t3_finger`:
+an assumed gear efficiency of 80 %, an approach acceleration of 100 rad/s2 (at speed after 4 degrees of
+finger travel) and the closing direction (negative motor rotation, as found on the assembled mechanism). The
+approach is the bare-rotor one, 0.3 A and 20 rad/s, with no separate release current. Found on the mechanism
+(2026-11-25) and also in the preset:
+
+- The travel ends 34 rad from the open-stop post, about 1.5 rad short of the wall, so closing on nothing always
+  ends with `closed: no object detected`. Nothing thinner than 3 mm is gripped.
+- The friction map is on. The first close after every enable is a learning pass with the table empty; contact
+  and object are then judged on the load angle above the learned level (stop 0.6 rad above it, measurement from
+  0.15 rad above it on a 3 ms average). Procedure and console settings: `docs/bringup.md`, section 1d.
+- Class limits 15 and 19 rad/A: a solid block reads 12 to 14 (the printed mechanism gives about 2 mm at the pad
+  by itself), a sponge 21 to 40. LED2 steady = rigid, blinking = soft, dark = no verdict.
+
+The image is built in `build/ra6t3_finger`:
 
     cmake -S firmware/port/ra6t3 -B build/ra6t3_finger -G Ninja -DCMAKE_BUILD_TYPE=Debug ^
         -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake -DARM_TOOLCHAIN_DIR="<arm-none-eabi bin dir>" ^
@@ -86,28 +99,30 @@ finger travel). Everything else is the bare-rotor set-up, which is the point of 
     cmake --build build/ra6t3_finger
     python tools/flash.py build/ra6t3_finger
 
-If `close` opens the finger, try `set closing_dir -1` on the console and then make it permanent with
-`-DAG_MECH_CLOSING_DIR=-1`. The class limits (`rigid_thr`, `soft_thr`) have to be set on real objects.
+If `close` opens the finger all the same (motor phases wired in another order), try `set closing_dir 1` on the
+console and then make it permanent with `-DAG_MECH_CLOSING_DIR=1`. Other objects than a block and a sponge may
+need other class limits (`rigid_thr`, `soft_thr`).
 
-## First run, in this order
+## Running it
 
 1. **By hand, power off.** Swing the finger from the open stop to the wall. It must move easily and turn the
-   motor. Do not go on until it does.
-2. **Flash** `build/ra6t3_finger` and press S1 once (enable). The finger should stay where it is.
-3. **Friction**, finger near the middle of its swing:
-   `python tools/friction_probe.py --currents 0.1,0.15,0.2 --speed 4 --seconds 1.5`
-   Each run moves the finger about 11 degrees and back. The shaft should follow at 0.15 A or less (the vise
-   needed 0.4 A on its best day). This is the number that decides whether the mechanism is good.
-4. **Direction.** `close` from the middle: the finger must go towards the wall.
-5. **Home.** `home`: the finger goes to the open-stop post, stops against it and calls that zero.
-6. **Empty close.** `close` with nothing on the table: it meets the wall, stops, holds; `release` goes back.
-   `python tools/contact_dump.py build/ra6t3_finger` shows the stop and the reading for the bare wall.
-7. **Objects.** A hard block and something soft, several closes each, with the live display
-   (`python tools/live_display.py`). The readings set `rigid_thr` and `soft_thr`.
-8. **Soak**, once the limits are set.
+   motor. Do not go on until it does. Leave it at the open-stop post.
+2. **Flash** `build/ra6t3_finger`. Table empty. Press S1 once (enable): the finger stays where it is, and that
+   place is home.
+3. **Learning pass.** Press S1 again: the finger closes to the end of its travel and opens again by itself.
+4. **Empty close.** S1 with nothing on the table: it stops short of the wall with `closed: no object detected`,
+   S1 again opens.
+5. **Objects.** Set the object flat against the wall and press S1. LED2 steady = rigid, blinking = soft; the
+   live display (`python tools/live_display.py --rigid-limit 15 --soft-limit 19`) shows the reading.
+   `python tools/contact_dump.py build/ra6t3_finger` reads back the 100 ms around the first four stops.
 
-## Not known until it is printed
+If the mechanism is new or was reassembled, check its friction first, finger near the middle of its swing:
+`python tools/friction_probe.py --currents 0.1,0.15,0.2 --speed 4 --seconds 1.5`. Each run moves the finger
+about 11 degrees and back; the shaft should follow at 0.15 A or less.
 
-Whether module-1 teeth come out cleanly on this printer, how much friction the printed axles add, and whether
-the two 16 mm pillars are stiff enough at higher currents (they carry the gear forces as cantilevers; estimated
-deflection 0.1 mm at 1 A).
+## Not known yet
+
+- A soak of many cycles has not been run on the mechanism.
+- Whether the two 16 mm pillars are stiff enough at higher currents (they carry the gear forces as cantilevers;
+  estimated deflection 0.1 mm at 1 A).
+- Objects other than a solid block and a sponge.

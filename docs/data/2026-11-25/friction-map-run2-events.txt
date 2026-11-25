@@ -1,0 +1,114 @@
+--- reset or reconnect ---
+# 60164 APPROACH learning the mechanism (jaws must be empty)
+# 60744 RELEASE learning pass stopped by a contact: nothing learned, opening
+# 61200 OPEN open (position untrusted: home required)
+# 63324 APPROACH learning the mechanism (jaws must be empty)
+# 64928 RELEASE mechanism learned: opening
+# 66672 OPEN open (position untrusted: home required)
+# 67276 APPROACH approach
+# 68880 HOLD closed: no object detected
+# 71556 RELEASE release
+# 73368 OPEN open (position untrusted: home required)
+# 77276 APPROACH approach
+# 77852 CONTACT contact rise_valid=0 travel_rad=0.0000 d0=0.814 d1=0.813 raw_rad_per_a=0.000 object_rad_per_a=0.000 class=unknown abrupt=0 b0=0.664 b1=0.664
+# 77952 HOLD holding
+# 78836 RELEASE release
+# 79344 OPEN open (position untrusted: home required)
+# 80156 APPROACH approach
+# 81760 HOLD closed: no object detected
+# 82240 RELEASE release
+# 84052 OPEN open (position untrusted: home required)
+--- reset or reconnect ---
+# 992 OPEN enabled (not homed)
+# 2616 APPROACH learning the mechanism (jaws must be empty)
+# 4220 RELEASE mechanism learned: opening
+# 5964 OPEN open (position untrusted: home required)
+# 15472 APPROACH approach
+# 16056 CONTACT contact rise_valid=0 travel_rad=0.0738 d0=0.741 d1=0.814 raw_rad_per_a=0.000 object_rad_per_a=0.000 class=unknown abrupt=0 b0=0.542 b1=0.640
+# 16156 HOLD holding
+# 17544 RELEASE release
+# 18060 OPEN open (position untrusted: home required)
+# 18672 APPROACH approach
+# 19256 CONTACT contact rise_valid=0 travel_rad=0.0050 d0=0.839 d1=0.813 raw_rad_per_a=0.000 object_rad_per_a=0.000 class=unknown abrupt=0 b0=0.689 b1=0.701
+# 19356 HOLD holding
+# 19544 RELEASE release
+# 20060 OPEN open (position untrusted: home required)
+--- reset or reconnect ---
+# 1344 OPEN enabled (not homed)
+# 3372 APPROACH learning the mechanism (jaws must be empty)
+# 3992 RELEASE learning pass stopped by a contact: nothing learned, opening
+# 4500 OPEN open (position untrusted: home required)
+# 5884 APPROACH learning the mechanism (jaws must be empty)
+# 6504 RELEASE learning pass stopped by a contact: nothing learned, opening
+# 7012 OPEN open (position untrusted: home required)
+# 7436 APPROACH learning the mechanism (jaws must be empty)
+# 7996 RELEASE learning pass stopped by a contact: nothing learned, opening
+# 8488 OPEN open (position untrusted: home required)
+--- reset or reconnect ---
+--- reset or reconnect ---
+# 1084 OPEN enabled (not homed)
+# 2236 APPROACH learning the mechanism (jaws must be empty)
+# 2816 RELEASE learning pass stopped by a contact: nothing learned, opening
+# 3276 OPEN open (position untrusted: home required)
+--- reset or reconnect ---
+--- reset or reconnect ---
+# 596 OPEN enabled (not homed)
+# 1308 APPROACH learning the mechanism (jaws must be empty)
+# 1876 RELEASE learning pass stopped by a contact: nothing learned, opening
+# 2324 OPEN open (position untrusted: home required)
+# 2584 APPROACH learning the mechanism (jaws must be empty)
+# 2944 RELEASE learning pass stopped by a contact: nothing learned, opening
+# 3392 OPEN open (position untrusted: home required)
+--- reset or reconnect ---
+# 760 OPEN enabled (not homed)
+# 1504 APPROACH learning the mechanism (jaws must be empty)
+# 1988 RELEASE learning pass stopped by a contact: nothing learned, opening
+# 2328 OPEN open (position untrusted: home required)
+# 2732 APPROACH learning the mechanism (jaws must be empty)
+# 3152 RELEASE learning pass stopped by a contact: nothing learned, opening
+# 3488 OPEN open (position untrusted: home required)
+# 852 OPEN enabled (not homed)
+# 1988 APPROACH learning the mechanism (jaws must be empty)
+# 2476 RELEASE learning pass stopped by a contact: nothing learned, opening
+# 2824 OPEN open (position untrusted: home required)
+--- reset or reconnect ---
+# 548 OPEN enabled (not homed)
+# 1036 APPROACH learning the mechanism (jaws must be empty)
+# 1520 RELEASE learning pass stopped by a contact: nothing learned, opening
+# 1856 OPEN open (position untrusted: home required)
+# 19756 APPROACH learning the mechanism (jaws must be empty)
+# 20244 RELEASE learning pass stopped by a contact: nothing learned, opening
+# 20584 OPEN open (position untrusted: home required)
+# 21324 APPROACH learning the mechanism (jaws must be empty)
+# 21808 RELEASE learning pass stopped by a contact: nothing learned, opening
+# 22144 OPEN open (position untrusted: home required)
+--- reset or reconnect ---
+# 780 OPEN enabled (not homed)
+# 1420 APPROACH learning the mechanism (jaws must be empty)
+# 1904 RELEASE learning pass stopped by a contact: nothing learned, opening
+# 2240 OPEN open (position untrusted: home required)
+--- reset or reconnect ---
+# 576 OPEN enabled (not homed)
+# 1204 APPROACH learning the mechanism (jaws must be empty)
+# 1692 RELEASE learning pass stopped by a contact: nothing learned, opening
+# 2036 OPEN open (position untrusted: home required)
+# 2412 APPROACH learning the mechanism (jaws must be empty)
+# 2804 RELEASE learning pass stopped by a contact: nothing learned, opening
+# 3144 OPEN open (position untrusted: home required)
+# 32180 FAULT vbus
+--- reset or reconnect ---
+--- reset or reconnect ---
+# 8432 OPEN enabled (not homed)
+# 10276 APPROACH learning the mechanism (jaws must be empty)
+# 11880 RELEASE mechanism learned: opening
+# 13624 OPEN open (position untrusted: home required)
+# 14200 APPROACH approach
+# 15804 HOLD closed: no object detected
+# 16552 RELEASE release
+# 18364 OPEN open (position untrusted: home required)
+# 19344 APPROACH approach
+# 20948 HOLD closed: no object detected
+# 22320 RELEASE release
+# 24132 OPEN open (position untrusted: home required)
+# 26152 APPROACH approach
+# 27756 HOLD closed: no object detected

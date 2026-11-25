@@ -94,6 +94,11 @@ void     AG_HAL_ClearHwTrip(void);
 
 /** Monotonic microsecond time. */
 uint32_t AG_HAL_TimeUs(void);
+/** How long after its trigger the current-loop interrupt returned, in microseconds: the last one and the
+ *  longest since the last reset of the figure. The period is 1e6 / PWM frequency; an interrupt that takes
+ *  longer than that starves everything else. @p overruns counts periods in which it was still running when
+ *  the next trigger came. Zeros where the port does not measure it. */
+void     AG_HAL_IsrTime(float *last_us, float *max_us, uint32_t *overruns, bool reset);
 void     AG_HAL_DelayMs(uint32_t ms);
 
 /** Non-blocking UART (telemetry and command). Return the number of bytes accepted / read. */

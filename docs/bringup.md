@@ -160,25 +160,49 @@ since reset: 1752 of 4096 bytes after a close and release, 2026-11-22), `python 
 build/ra6t3_sfmini` (last 12.8 ms of the current loop; it now keeps running through sense glitches, see its help
 for catching one), `python tools/make_grab_figures.py` (results page from contact traces).
 
-### The vise (a jaw on a screw)
+### The finger mechanism and its friction map (`AG_MECHANISM=finger30`)
 
-The gripper thinks in a finger angle. A screw fits that model exactly when the jaw travel is mapped onto the
-finger range (1.2 rad): the firmware then needs two numbers, the jaw travel per motor turn and the travel from
-fully open to fully closed.
+The printed finger (`mechanism/finger/`) does not run at a flat load angle: with nothing in the way the level goes
+from about -0.05 to 0.33 rad along the travel and the estimate ripples by about 0.1 rad as the gears turn
+(2026-11-25). A fixed stop level and a fixed start of the rise measurement laid over that see the mechanism as
+much as the object. With `fmap` on, the firmware learns what the load angle reads along the empty travel and
+judges contact and object on the excess over it.
 
-- Try it: `vise <lead_mm> <travel_mm> [efficiency]`, for example `vise 1.25 30 0.3` for an M8 screw and 30 mm of
-  travel. The reply gives the resulting ratio, the jaw force per amp and the closing speed; `vise` alone
-  reports the current setting, and `status` then shows `jaw_mm=`. Only while disabled or open.
-- Keep it: configure the build with `-DAG_SCREW_LEAD_MM=1.25 -DAG_JAW_TRAVEL_MM=30` (and
-  `-DAG_SCREW_EFFICIENCY=0.3` if known) instead of `-DAG_MECH_RATIO`.
-- `set closing_dir -1` if `close` opens the jaw.
-- Start with the jaw open: `close` travels at most the configured travel from where it starts, `release`
-  returns to the start. `home` drives against the open end stop first and then knows the position.
-- The class limits (`soft_thr`, `rigid_thr`, motor rad per amp) were set on a bare rotor and have to be set
-  again here: grip a hard block and something soft a few times each and put the limits between the readings.
-- A screw holds by itself. The 2804 profile allows a grip to be held for ten minutes before it releases with
-  a fault; the motor is rated 0.4 A continuous and the rigid hold is 0.5 A, so on the vise the better answer
-  is to cut the current once the screw holds.
+With the `finger30` image, after every enable (the gears do not hold the finger while the stage is off, so each
+enable is a new home and a new map):
+
+1. Finger at the open-stop post. Table **empty**.
+2. Press S1 (`enable`).
+3. Press S1 again (`close`). This first close is the learning pass: it runs to the end of the travel, learns, and
+   opens again by itself (`# ... RELEASE mechanism learned: opening`). If it meets something on the way it stops,
+   holds nothing, opens again (`learning pass stopped by a contact: nothing learned, opening`), and the next
+   close tries again.
+4. From then on every close is a normal grip. LED2 steady: rigid. LED2 blinking: soft. Dark: no verdict or no
+   object. Closing on nothing ends 34 rad from the post, short of the wall, with `closed: no object detected`.
+
+Set the object flat against the wall: the reading is the travel between first touch and the stop, and an object
+that slides or tips before it is pinned adds to it. A sponge needs a few seconds to spring back between grips.
+
+| Console | |
+|---|---|
+| `fmap` | what the map holds: valid, bins, lowest / mean / highest learned level; `fmap clear` forgets it |
+| `learn` | forget the map; the next close learns again (only while open) |
+| `set fmap 0\|1`, `set fmap_auto 0\|1` | the map as a whole; learning on the first close without a valid map |
+| `set exc_stop <rad>` | stop when the load angle is this far above the learned level (finger: 0.60) |
+| `set exc_start <rad>` | the rise measurement starts at this excess (0.15) |
+| `set exc_lpf <Hz>` | cutoff of the average that excess is judged on (finger: 50, about 3 ms) |
+| `set exc_drop <0.1..1>` | a started measurement is dropped when the average falls this fraction of `exc_start` below the start (finger: 1 = only back on the learned level) |
+| `set rigid_thr`, `set soft_thr` | class limits in motor rad per amp (finger: 15 and 19; block 12 to 14, sponge 21 to 40 on 2026-11-25) |
+| `set session_home 0\|1` | for a mechanism that holds its position with the stage off: keep the first enable's position as home across later enables (off for the finger) |
+| `jog <rad>` | move home by this much at the motor (positive = closing), only while open |
+
+The absolute stop level (`load_target`) stays in force with the map. A contact line measured on the excess
+carries `b0=` and `b1=`, the learned level at the two ends of the rise. The map is dropped when the approach
+current, speed or acceleration changes (the next close learns again), after a release that was blocked, on a
+`home`, and with every disable unless `session_home` is set.
+
+What the map cannot take out: load that depends on where the *rotor* is and shifts when the rotor lags (cogging),
+as opposed to where the field is. It is indexed by the field position.
 
 ## 2. Current sensing (Phase 2) — motor disconnected
 

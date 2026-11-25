@@ -171,8 +171,8 @@ bool Gripper_SensingBlind(const gripper_t *g, gripper_cmd_t cmd)
 {
     /* The back-EMF estimates need a minimum electrical speed that grows with the current (Config_Derive). Below
      * it neither the load-angle path nor the stall path of the contact reflex has anything to go on, and the
-     * field turns on over a stopped rotor until the move ends. On the vise that hammered the jaw into its end
-     * stop for seven seconds and wedged it harder than the motor could undo [bench 2026-11-24]. */
+     * field turns on over a stopped rotor until the move ends. On the screw vise tried first that hammered the
+     * jaw into its end stop for seven seconds and wedged it harder than the motor could undo [bench 2026-11-24]. */
     const ag_config_t *cfg = g->cfg;
     if (cfg->grip.allow_blind_moves != 0.0f)
     {
@@ -259,6 +259,38 @@ bool Gripper_SetForce(gripper_t *g, float force_n)
     return Gripper_SetTorque(g, t);
 }
 
+bool Gripper_RequestLearn(gripper_t *g)
+{
+    if ((g->state != GRIPPER_OPEN) || (g->cfg->grip.friction_map_enabled == 0.0f))
+    {
+        return false;
+    }
+    Motor_FrictionMapClear(g->motor);
+    g->learn_requested = true;
+    g->status.message  = "open: the next close learns the mechanism (jaws empty)";
+    return true;
+}
+
+static void Gripper_StartRelease(gripper_t *g, const char *msg);
+
+bool Gripper_Jog(gripper_t *g, float motor_rad)
+{
+    const ag_mechanics_cfg_t *mc = &g->cfg->mechanics;
+    float range = (mc->finger_max_angle_rad - mc->finger_min_angle_rad) * mc->motor_to_finger_ratio;
+    if ((g->state != GRIPPER_OPEN) || (AG_Abs(motor_rad) > 1.5f * range) || (motor_rad == 0.0f))
+    {
+        return false;
+    }
+    /* The opening move goes to home wherever that is, with the reflex armed: moving home and "releasing" to it
+     * is the whole jog. What was learned along the old travel no longer lines up with the new one. */
+    g->home_mech = g->ms.mech_angle_cmd_rad + mc->closing_direction * motor_rad;
+    g->homed     = false;
+    Motor_FrictionMapClear(g->motor);
+    g->status.hold_current_a = g->ms.current_target_a;
+    Gripper_StartRelease(g, "jog: moving home");
+    return true;
+}
+
 bool Gripper_SetSpeed(gripper_t *g, float speed_rad_s)
 {
     if ((speed_rad_s < 0.0f) || (speed_rad_s > g->cfg->limits.max_speed_rad_s))
@@ -271,6 +303,18 @@ bool Gripper_SetSpeed(gripper_t *g, float speed_rad_s)
 
 /* ------------------------------------------------------------------------------------------------ transitions */
 
+/* Learning pass of the friction map: called as the closing move starts. The bins cover the travel that is left. */
+static void Gripper_BeginLearn(gripper_t *g)
+{
+    if (!g->learning)
+    {
+        return;
+    }
+    float dir    = g->cfg->mechanics.closing_direction;
+    float travel = AG_Abs(Gripper_MechAngle(g, g->cfg->mechanics.finger_max_angle_rad) - g->ms.mech_angle_cmd_rad);
+    Motor_FrictionMapBegin(g->motor, dir, travel);
+}
+
 static void Gripper_StartApproach(gripper_t *g)
 {
     const ag_grip_cfg_t *gc = &g->cfg->grip;
@@ -280,9 +324,23 @@ static void Gripper_StartApproach(gripper_t *g)
     Motor_SetStopOnContact(g->motor, false);   /* armed once the drive is up to speed (RunApproach) */
     /* Phase 0: bring the current up to the approach level with the field standing still; the move starts in
      * RunApproach once it is there. Starting both together left a mechanism with static friction behind:
-     * on the vise the rotor stuck for 0.15 s, broke loose, stuttered and was taken for a contact at low
-     * speed [bench 2026-11-24]. */
+     * on the screw vise tried first the rotor stuck for 0.15 s, broke loose, stuttered and was taken for a
+     * contact at low speed [bench 2026-11-24]. */
     g->approach_from_a = g->ms.current_target_a;
+    /* Friction map: a map learned at another current, speed or acceleration describes another move (the load
+     * angle for the same friction changes with the current, and the acceleration is part of what it reads). */
+    g->learning = false;
+    if (gc->friction_map_enabled != 0.0f)
+    {
+        if (Motor_FrictionMapValid(g->motor) &&
+            ((g->map_current_a != gc->approach_current_a) || (g->map_speed_rad_s != Gripper_ApproachSpeed(g)) ||
+             (g->map_accel_rad_s2 != gc->approach_accel_rad_s2)))
+        {
+            Motor_FrictionMapClear(g->motor);
+        }
+        g->learning = !Motor_FrictionMapValid(g->motor) && ((gc->friction_map_auto_learn != 0.0f) || g->learn_requested);
+    }
+    g->learn_requested = false;
     if (gc->energise_before_move)
     {
         Motor_Hold(g->motor, gc->approach_current_a, gc->grip_ramp_a_per_s);
@@ -290,6 +348,7 @@ static void Gripper_StartApproach(gripper_t *g)
     else
     {
         Motor_RunVelocity(g->motor, dir * Gripper_ApproachSpeed(g), gc->approach_accel_rad_s2, gc->approach_current_a);
+        Gripper_BeginLearn(g);
     }
     g->status.no_object = false;
     g->status.object_class = AG_OBJECT_UNKNOWN;
@@ -298,7 +357,7 @@ static void Gripper_StartApproach(gripper_t *g)
     g->status.load_steps = 0u;
     AG_LPF_Reset(&g->friction_filter, 0.0f);
     g->friction_est_nm = 0.0f;
-    Gripper_Enter(g, GRIPPER_APPROACH, "approach");
+    Gripper_Enter(g, GRIPPER_APPROACH, g->learning ? "learning the mechanism (jaws must be empty)" : "approach");
 }
 
 static void Gripper_StartHoming(gripper_t *g)
@@ -340,6 +399,7 @@ static void Gripper_EnterOpen(gripper_t *g, const char *msg)
 static void Gripper_EnterFault(gripper_t *g, const char *msg)
 {
     Motor_Disable(g->motor);
+    if (g->cfg->mechanics.session_home == 0.0f) { Motor_FrictionMapClear(g->motor); }
     Contact_Stop(&g->contact);
     g->enabling = false;
     Gripper_Enter(g, GRIPPER_FAULT, msg);
@@ -372,7 +432,9 @@ static void Gripper_DynamicCompliance(gripper_t *g, bool latched)
     {
         float d0   = m->latch_rise_delta0;
         float d1   = m->latch_rise_delta1;
-        float dsin = sinf(d1) - sinf(d0);
+        /* With a friction map the torque that went into the object is what the load angle shows above the
+         * learned level at each end (both bases are zero without a map). */
+        float dsin = (sinf(d1) - sinf(m->latch_rise_base1)) - (sinf(d0) - sinf(m->latch_rise_base0));
         if (dsin > 0.05f)
         {
             float lead  = (d1 - d0) / pp;
@@ -466,6 +528,7 @@ static void Gripper_ProcessCommand(gripper_t *g)
     if (cmd == GRIPPER_CMD_DISABLE)
     {
         Motor_Disable(g->motor);
+        if (g->cfg->mechanics.session_home == 0.0f) { Motor_FrictionMapClear(g->motor); }
         Contact_Stop(&g->contact);
         g->enabling = false;
         g->status.ident_running = false;
@@ -585,10 +648,32 @@ static void Gripper_RunDisabled(gripper_t *g)
     else if (Motor_AlignDone(g->motor))
     {
         /* The rotor is pulled onto the field: define the relative home here. */
-        g->home_mech = g->ms.mech_angle_cmd_rad;
-        g->homed     = false;
-        g->enabling  = false;
-        Gripper_EnterOpen(g, "enabled (not homed)");
+        g->enabling = false;
+        if ((g->cfg->mechanics.session_home != 0.0f) && g->session_home_set)
+        {
+            /* A mechanism that holds the rotor while the stage is off: the reference still means the same
+             * place, so home stays where the first enable after the reset put it, and the jaw goes back there
+             * if the stage went off somewhere else (a fault in the middle of a grip). Taking the present
+             * position as the new open end instead moved the working travel along the screw with every such
+             * enable [bench 2026-11-24]. */
+            if (AG_Abs(g->ms.mech_angle_cmd_rad - g->home_mech) > 0.05f)
+            {
+                g->status.hold_current_a = g->ms.current_target_a;
+                Gripper_StartRelease(g, "enabled: returning to the home of this session");
+            }
+            else
+            {
+                Gripper_EnterOpen(g, "enabled (home of this session kept)");
+            }
+        }
+        else
+        {
+            g->home_mech        = g->ms.mech_angle_cmd_rad;
+            g->homed            = false;
+            g->session_home_set = true;
+            Motor_FrictionMapClear(g->motor);
+            Gripper_EnterOpen(g, "enabled (not homed)");
+        }
     }
 }
 
@@ -660,6 +745,7 @@ static void Gripper_RunApproach(gripper_t *g)
         }
         Motor_RunVelocity(g->motor, g->cfg->mechanics.closing_direction * Gripper_ApproachSpeed(g),
                           gc->approach_accel_rad_s2, gc->approach_current_a);
+        Gripper_BeginLearn(g);
         Gripper_SetPhase(g, 1u);
         g->t_state = 0.0f;              /* the timing of the approach counts from the start of the motion */
         return;
@@ -689,6 +775,21 @@ static void Gripper_RunApproach(gripper_t *g)
                (slow_hit && (g->motor->in_closed_loop || (!g->motor->stop_on_contact && !reflex_will_arm)));
     if (hit)
     {
+        if (g->learning)
+        {
+            /* Something was in the way: what was recorded is not the mechanism alone. A learning pass is not
+             * a grip, so nothing is held and nothing is judged: the jaw goes back to where it started, and
+             * the next close tries again. [bench 2026-11-24: it used to stop and hold like any contact, which
+             * looked like a hold that never ends.] */
+            (void) Motor_FrictionMapEnd(g->motor, false);
+            g->learning = false;
+            Motor_SetClosedLoopAllowed(g->motor, false);
+            g->status.object_class     = AG_OBJECT_UNKNOWN;
+            g->status.compliance.valid = false;
+            g->status.hold_current_a   = g->cfg->grip.approach_current_a;
+            Gripper_StartRelease(g, "learning pass stopped by a contact: nothing learned, opening");
+            return;
+        }
         Gripper_EnterContact(g);
         return;
     }
@@ -700,6 +801,21 @@ static void Gripper_RunApproach(gripper_t *g)
         Contact_Stop(&g->contact);
         g->status.no_object = true;
         g->delta_now = 0.0f;
+        if (g->learning)
+        {
+            /* The learning pass ran to the end with nothing in the way: keep it and open again by itself. */
+            g->learning = false;
+            bool learned = Motor_FrictionMapEnd(g->motor, true);
+            if (learned)
+            {
+                g->map_current_a    = g->cfg->grip.approach_current_a;
+                g->map_speed_rad_s  = Gripper_ApproachSpeed(g);
+                g->map_accel_rad_s2 = g->cfg->grip.approach_accel_rad_s2;
+            }
+            g->status.hold_current_a = g->cfg->grip.approach_current_a;
+            Gripper_StartRelease(g, learned ? "mechanism learned: opening" : "learning failed (estimate not usable): opening");
+            return;
+        }
         Gripper_EnterHold(g, g->cfg->grip.grip_current_min_a, "closed: no object detected");
         return;
     }
@@ -979,6 +1095,7 @@ static void Gripper_RunRelease(gripper_t *g)
             if (Motor_ContactLatched(g->motor))
             {
                 Motor_SetStopOnContact(g->motor, false);
+                Motor_FrictionMapClear(g->motor);      /* the rotor is no longer where the reference says */
                 Gripper_EnterOpen(g, "open (blocked while opening: stopped, home required)");
             }
             else if (Motor_TargetReached(g->motor))

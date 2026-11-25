@@ -1,0 +1,40 @@
+# 1536224 APPROACH approach
+# 1537800 CONTACT contact rise_valid=1 travel_rad=1.1161 d0=0.420 d1=1.002 raw_rad_per_a=8.556 object_rad_per_a=7.918 class=rigid abrupt=0
+# 1537900 HOLD holding
+# 1538700 RELEASE release
+# 1540264 OPEN open (position untrusted: home required)
+# 1540996 APPROACH approach
+# 1542580 CONTACT contact rise_valid=1 travel_rad=1.1437 d0=0.401 d1=1.031 raw_rad_per_a=8.159 object_rad_per_a=7.517 class=rigid abrupt=0
+# 1542680 HOLD holding
+# 1543372 RELEASE release
+# 1544944 OPEN open (position untrusted: home required)
+# 1545192 APPROACH approach
+# 1546776 CONTACT contact rise_valid=1 travel_rad=1.1316 d0=0.404 d1=1.050 raw_rad_per_a=7.949 object_rad_per_a=7.301 class=rigid abrupt=0
+# 1546876 HOLD holding
+# 1547764 RELEASE release
+# 1549336 OPEN open (position untrusted: home required)
+# 1552504 APPROACH approach
+# 1553984 CONTACT contact rise_valid=1 travel_rad=2.7608 d0=0.406 d1=1.004 raw_rad_per_a=20.517 object_rad_per_a=19.883 class=soft abrupt=0
+# 1554084 HOLD holding
+# 1554800 RELEASE release
+# 1556200 OPEN open (position untrusted: home required)
+# 1556456 APPROACH approach
+# 1557936 CONTACT contact rise_valid=1 travel_rad=2.3752 d0=0.418 d1=1.015 raw_rad_per_a=17.832 object_rad_per_a=17.191 class=soft abrupt=0
+# 1558036 HOLD holding
+# 1558776 RELEASE release
+# 1560176 OPEN open (position untrusted: home required)
+# 1560568 APPROACH approach
+# 1562048 CONTACT contact rise_valid=1 travel_rad=1.8600 d0=0.401 d1=1.031 raw_rad_per_a=13.261 object_rad_per_a=12.619 class=medium abrupt=0
+# 1562148 HOLD holding
+# 1563020 RELEASE release
+# 1564456 OPEN open (position untrusted: home required)
+# 1564756 APPROACH approach
+# 1566084 CONTACT contact rise_valid=1 travel_rad=2.0702 d0=0.422 d1=1.009 raw_rad_per_a=15.809 object_rad_per_a=15.169 class=soft abrupt=0
+# 1566184 HOLD holding
+# 1566888 RELEASE release
+# 1568136 OPEN open (position untrusted: home required)
+# 1568680 APPROACH approach
+# 1570056 CONTACT contact rise_valid=1 travel_rad=2.4332 d0=0.425 d1=1.014 raw_rad_per_a=18.565 object_rad_per_a=17.922 class=soft abrupt=0
+# 1570156 HOLD holding
+# 1571236 RELEASE release
+# 1572528 OPEN open (position untrusted: home required)

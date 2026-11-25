@@ -39,6 +39,11 @@ static uint8_t  s_duty_count;
 static uint16_t s_duty_counts[AG_HAL_MAX_PWM_OUTPUTS];
 static uint32_t s_cycles_per_us;
 static volatile uint32_t s_time_us;   /* advanced by one carrier period in every ADC scan-end interrupt */
+/* Run time of the current-loop interrupt, in counts of the PWM timer since the carrier trough that triggered
+ * the conversion (the timer counts up from the trough to its period value and down again). */
+volatile uint32_t g_isr_exit_counts;      /* at the return of the last interrupt */
+volatile uint32_t g_isr_exit_counts_max;
+volatile uint32_t g_isr_overruns;         /* interrupts that returned after the next trough */
 
 #define AG_STACK_FILL 0xA5A5A5A5u
 
@@ -259,6 +264,17 @@ void adc0_callback(adc_callback_args_t *p_args)
     {
         s_init.current_isr(&frame, s_init.current_ctx);
     }
+    /* Where the carrier is now: counting up, the count itself; counting down, past the crest. An interrupt
+     * that is still running at the next trough shows as a small figure again, so that case is caught by the
+     * conversion that finished meanwhile: its scan-end flag is already pending when we get here. */
+    {
+        uint32_t pr  = R_GPT1->GTPR;
+        uint32_t cnt = R_GPT1->GTCNT;
+        uint32_t since = (R_GPT1->GTST_b.TUCF != 0u) ? cnt : (2u * pr - cnt);
+        g_isr_exit_counts = since;
+        if (since > g_isr_exit_counts_max) { g_isr_exit_counts_max = since; }
+        if (R_ICU->IELSR_b[ADC0_SCAN_END_IRQn].IR != 0u) { g_isr_overruns++; }
+    }
 }
 
 void agt_tick_callback(timer_callback_args_t *p_args)
@@ -450,6 +466,20 @@ void AG_HAL_ClearHwTrip(void)
 uint32_t AG_HAL_TimeUs(void)
 {
     return s_time_us;
+}
+
+void AG_HAL_IsrTime(float *last_us, float *max_us, uint32_t *overruns, bool reset)
+{
+    /* The timer runs from the trough to its period value in half a carrier period. */
+    float us_per_count = (0.5f * 1.0e6f / (float) AG_PWM_FREQUENCY_HZ) / (float) R_GPT1->GTPR;
+    if (last_us != NULL)  { *last_us = us_per_count * (float) g_isr_exit_counts; }
+    if (max_us != NULL)   { *max_us  = us_per_count * (float) g_isr_exit_counts_max; }
+    if (overruns != NULL) { *overruns = g_isr_overruns; }
+    if (reset)
+    {
+        g_isr_exit_counts_max = 0u;
+        g_isr_overruns        = 0u;
+    }
 }
 
 void AG_HAL_DelayMs(uint32_t ms)

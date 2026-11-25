@@ -26,6 +26,7 @@
 #include "motor/sensorless_observer.h"
 #include "motor/motor_load.h"
 #include "motor/motor_ident.h"
+#include "motor/friction_map.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -94,6 +95,16 @@ typedef struct
     float              latch_rise_travel_rad; /**< Field travel from the start to the end of the rise, mech rad. */
     float              latch_rise_delta0;
     float              latch_rise_delta1;
+    /* Friction map: the load angle the mechanism alone produces along the travel (learned with the jaws empty).
+     * While it is valid the reflex and the rise measurement work on the excess over it. */
+    friction_map_t     fmap;
+    bool               rise_on_excess;     /**< This rise is being measured on the excess over the map. */
+    ag_lpf_t           rise_lpf;           /**< 1 ms average of the excess, for the start of the measurement. */
+    float              rise_base_start;    /**< Learned level where the rise started (0 without a map). */
+    float              rise_base_end;      /**< Same at the first sign of the stop condition. */
+    float              latch_rise_base0;
+    float              latch_rise_base1;
+    bool               latch_on_excess;    /**< The latched rise was measured on the excess. */
     uint32_t           latch_time_us;
     uint16_t           reflex_count;
     uint16_t           reflex_limit;
@@ -153,6 +164,16 @@ void  Motor_TrustPosition(motor_t *m);
 void  Motor_SetStopOnContact(motor_t *m, bool enable);
 /** True once the reflex froze the field; cleared by Motor_SetStopOnContact(). */
 bool  Motor_ContactLatched(const motor_t *m);
+
+/** Friction map (motor/friction_map.h). Begin: the move now starting, from the present position in direction
+ *  @p dir over @p travel_rad at the motor, is run with nothing in the way and is to be learned. */
+void  Motor_FrictionMapBegin(motor_t *m, float dir, float travel_rad);
+/** End of that move. @p keep false (something was in the way) discards it. Returns true if a map is now valid. */
+bool  Motor_FrictionMapEnd(motor_t *m, bool keep);
+/** Forget the map (the position reference no longer means the same place). */
+void  Motor_FrictionMapClear(motor_t *m);
+bool  Motor_FrictionMapValid(const motor_t *m);
+bool  Motor_FrictionMapLearning(const motor_t *m);
 
 #ifdef __cplusplus
 }

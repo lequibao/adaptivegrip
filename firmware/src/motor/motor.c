@@ -119,6 +119,8 @@ void Motor_Init(motor_t *m, ag_config_t *cfg, float vbus_divider_ratio)
     AG_PI_Init(&m->speed_pi, cfg->control.speed_kp, cfg->control.speed_ki, -1.0f, 1.0f, m->dt_isr);
     AG_LPF_Init(&m->i2_filter, 2.0f, m->dt_tick);
     AG_LPF_Init(&m->damp_lpf, 5.0f, m->dt_isr);
+    AG_LPF_Init(&m->rise_lpf, 160.0f, m->dt_isr);     /* 1 ms */
+    FrictionMap_Clear(&m->fmap);
     m->reflex_limit = (uint16_t) AG_Max(1.0f, (cfg->control.contact_reflex_ms * 1e-3f) / m->dt_isr);
 
     m->mode = MOTOR_MODE_DISABLED;
@@ -158,6 +160,10 @@ void Motor_Disable(motor_t *m)
     SyncField_ForceCurrent(&m->sf, 0.0f);
     PowerStage_Enable(&m->ps, false);
     MotorLoad_Invalidate(&m->load);
+    if (m->fmap.learning)
+    {
+        FrictionMap_LearnAbort(&m->fmap);   /* a pass cut short is not a map */
+    }
 }
 
 bool Motor_IsReady(const motor_t *m)   { return m->seq == MOTOR_SEQ_READY; }
@@ -241,6 +247,7 @@ void Motor_SetMechAngle(motor_t *m, float mech_angle)
 {
     uint32_t key = AG_HAL_EnterCritical();
     SyncField_SetMechAngle(&m->sf, mech_angle);
+    FrictionMap_Clear(&m->fmap);        /* learned in the old frame */
     AG_HAL_ExitCritical(key);
 }
 
@@ -279,7 +286,12 @@ void Motor_SetStopOnContact(motor_t *m, bool enable)
     if (enable && !m->stop_on_contact)
     {
         m->rise_active = false;
+        m->rise_on_excess = false;
+        /* Set up again for every approach, so a cutoff changed on the console takes effect. */
+        AG_LPF_Init(&m->rise_lpf, AG_Clamp(m->cfg->grip.rise_excess_lpf_hz, 5.0f, 2000.0f), m->dt_isr);
+        m->rise_lpf.primed = false;
         m->latch_rise_valid = false;
+        m->latch_on_excess = false;
         m->latch_abrupt = false;
         m->reflex_hold  = 0u;
         ContactTrace_Arm();
@@ -297,6 +309,36 @@ bool Motor_ContactLatched(const motor_t *m)
 {
     return m->contact_latched;
 }
+
+void Motor_FrictionMapBegin(motor_t *m, float dir, float travel_rad)
+{
+    uint32_t key = AG_HAL_EnterCritical();
+    FrictionMap_LearnStart(&m->fmap, SyncField_MechAngle(&m->sf), dir, travel_rad);
+    AG_HAL_ExitCritical(key);
+}
+
+bool Motor_FrictionMapEnd(motor_t *m, bool keep)
+{
+    if (!keep)
+    {
+        uint32_t key = AG_HAL_EnterCritical();
+        FrictionMap_LearnAbort(&m->fmap);
+        AG_HAL_ExitCritical(key);
+        return false;
+    }
+    /* At least a quarter of the travel has to have been seen with a usable estimate. */
+    return FrictionMap_LearnFinish(&m->fmap, (uint16_t) (AG_FRICTION_MAP_BINS / 4u));
+}
+
+void Motor_FrictionMapClear(motor_t *m)
+{
+    uint32_t key = AG_HAL_EnterCritical();
+    FrictionMap_Clear(&m->fmap);
+    AG_HAL_ExitCritical(key);
+}
+
+bool Motor_FrictionMapValid(const motor_t *m)    { return m->fmap.valid; }
+bool Motor_FrictionMapLearning(const motor_t *m) { return m->fmap.learning; }
 
 /* ------------------------------------------------------------------------------------------------ current ISR */
 
@@ -478,7 +520,12 @@ void Motor_CurrentIsr(motor_t *m, const ag_hal_adc_frame_t *frame)
         if (m->mode == MOTOR_MODE_IDLE) { id_ref = 0.0f; }
         v_ab = FOC_Update(&m->foc, &m->adc.phase, theta_cmd, id_ref, 0.0f, omega_cmd, v_max);
         Motor_ApplyVoltage(m, v_ab, vbus);
-        Observer_Update(&m->obs, m->foc.v_ab, m->foc.i_ab);
+        /* The observer matters where the closed loop may take over; a profile that never uses the closed
+         * loop can switch it off here (control.observer_in_sync_drive) to save interrupt time. */
+        if (m->closed_loop_allowed || m->cfg->control.observer_in_sync_drive)
+        {
+            Observer_Update(&m->obs, m->foc.v_ab, m->foc.i_ab);
+        }
 
         /* Load estimation in the synchronous drive always uses the voltage model: it reacts within a
          * millisecond, whereas the observer's PLL lags by tens of milliseconds when the rotor stops, which is
@@ -539,6 +586,18 @@ void Motor_CurrentIsr(motor_t *m, const ag_hal_adc_frame_t *frame)
 
         const motor_load_estimate_t *le = MotorLoad_Get(&m->load);
 
+        /* Friction map, learning pass: the estimate against the applied position, while the field moves. */
+        if (m->fmap.learning && m->load.delta_fast_valid && SyncField_Moving(&m->sf))
+        {
+            float dir_now = (omega_cmd >= 0.0f) ? 1.0f : -1.0f;
+            if (dir_now == m->fmap.dir)
+            {
+                FrictionMap_LearnSample(&m->fmap,
+                                        SyncField_MechAngle(&m->sf) + m->damp_offset_e / (float) m->cfg->motor.pole_pairs,
+                                        dir_now * m->load.delta_fast);
+            }
+        }
+
         /* Contact reflex: the approach keeps loading the object until the rotor lags by the configured load
          * angle (the finger is then pressing with ~sin(target) of the pull-out torque) or the rotor stalls; the
          * field is frozen within a few periods so a stiff object is met before a pole slips. */
@@ -554,29 +613,57 @@ void Motor_CurrentIsr(motor_t *m, const ag_hal_adc_frame_t *frame)
              * also bounces down for a few milliseconds when the rotor hits something stiff, just before the
              * stall is confirmed. */
             float rise_mech = SyncField_MechAngle(&m->sf) + m->damp_offset_e / (float) m->cfg->motor.pole_pairs;
+            /* With a friction map: what the mechanism alone reads at this position is taken off first, so the
+             * stop and the measurement see the object and not the mechanism. [bench 2026-11-24, on the screw
+             * vise tried first: once per turn its friction by itself brought the load angle to the start of the
+             * measuring window; the stops fell on that bump, one screw turn apart, whatever was in the jaws.] */
+            float base    = 0.0f;
+            bool  use_map = (m->cfg->grip.friction_map_enabled != 0.0f) && (sgn == m->fmap.dir) &&
+                            FrictionMap_Lookup(&m->fmap, rise_mech, &base);
+            float excess  = 0.0f;
             if (m->load.delta_fast_valid)
             {
                 m->delta_valid_isr = m->isr_count;
                 float d     = sgn * m->load.delta_fast;
                 float start = m->cfg->grip.rise_start_rad;
+                float q     = d;             /* what the start of the measurement is judged on */
+                float hyst  = 0.05f;
+                excess = d - base;
+                if (use_map)
+                {
+                    /* The excess is a small difference of two noisy numbers; averaging and a wider hysteresis
+                     * keep its ripple from starting or dropping the measurement. [bench 2026-11-25, geared
+                     * finger: the estimate ripples by 0.1 rad at 20 to 130 Hz while the gears turn, and a
+                     * sponge holds the excess near the start level for 3 rad of travel. Every dip below it
+                     * restarted the window and the sponge read like a block. There the window is dropped only
+                     * when a 3 ms average is back on the learned level.] */
+                    if (!m->rise_lpf.primed) { AG_LPF_Reset(&m->rise_lpf, excess); }
+                    q     = AG_LPF_Update(&m->rise_lpf, excess);
+                    start = m->cfg->grip.rise_excess_start_rad;
+                    hyst  = AG_Clamp(m->cfg->grip.rise_excess_drop_frac, 0.1f, 1.0f) * start;
+                }
                 if (!m->rise_active)
                 {
-                    if (d >= start)
+                    if (q >= start)
                     {
                         m->rise_active      = true;
+                        m->rise_on_excess   = use_map;
                         m->rise_theta_start = rise_mech;
                         m->rise_delta_start = d;
+                        m->rise_base_start  = base;
                     }
                 }
-                else if (d < start - 0.05f)
+                else if ((q < start - hyst) || (m->rise_on_excess != use_map))
                 {
                     m->rise_active   = false;
                     m->rise_drop_isr = m->isr_count;
                 }
             }
-            /* Load path: the load angle reached its target (primary, fast). */
+            /* Load path: the load angle reached its target (primary, fast). With a map also: it is far enough
+             * above what the mechanism alone reads here. The absolute level stays in force either way. */
             bool load_hit  = m->load.delta_fast_valid &&
-                             (sgn * m->load.delta_fast >= m->cfg->grip.load_angle_target_rad);
+                             ((sgn * m->load.delta_fast >= m->cfg->grip.load_angle_target_rad) ||
+                              (use_map && (excess >= m->cfg->grip.contact_excess_rad)));
             /* Stall path: back-EMF collapsed. Needs a longer debounce because stick-slip and detent ripple make
              * the rotor speed dip briefly during a normal approach. */
             bool stall_hit = m->load.ratio_fast_valid &&
@@ -587,8 +674,22 @@ void Motor_CurrentIsr(motor_t *m, const ag_hal_adc_frame_t *frame)
             {
                 /* First sign of the stop condition in this run of the debounce counter: the end of the rise. On
                  * the stall path the estimate is no longer usable there and the target is assumed. */
+                if (use_map && load_hit && !m->rise_active)
+                {
+                    /* The excess went from the start level to the stop level faster than the millisecond its
+                     * average takes: the rise is all here, with no travel to speak of. */
+                    m->rise_active      = true;
+                    m->rise_on_excess   = true;
+                    m->rise_theta_start = rise_mech;
+                    m->rise_delta_start = base + m->cfg->grip.rise_excess_start_rad;
+                    m->rise_base_start  = base;
+                }
                 m->rise_theta_end = rise_mech;
-                m->rise_delta_end = load_hit ? (sgn * m->load.delta_fast) : m->cfg->grip.load_angle_target_rad;
+                m->rise_base_end  = base;
+                m->rise_delta_end = load_hit ? (sgn * m->load.delta_fast)
+                                             : (use_map ? AG_Min(m->cfg->grip.load_angle_target_rad,
+                                                                 base + m->cfg->grip.contact_excess_rad)
+                                                        : m->cfg->grip.load_angle_target_rad);
             }
             /* Once the counter is running, a period in which the estimate has gone unusable is not evidence
              * that the rotor turns freely: the estimate goes unusable exactly because the rotor has been
@@ -618,7 +719,16 @@ void Motor_CurrentIsr(motor_t *m, const ag_hal_adc_frame_t *frame)
                 /* Usable if a rise is in progress, or was dropped within the last 20 ms (the bounce before a
                  * stall is confirmed), and it ended above where it started. */
                 bool recent_drop = (uint32_t) (m->isr_count - m->rise_drop_isr) <= (uint32_t) (0.020f / m->dt_isr);
-                m->latch_rise_valid      = (m->rise_active || recent_drop) && (m->rise_delta_end > m->rise_delta_start);
+                /* On the excess over a friction map the load angle itself may even have fallen during the
+                 * rise (the object taking up load while the mechanism lets go): what must have grown is the
+                 * excess. */
+                float rise_gain = m->rise_on_excess
+                                      ? ((m->rise_delta_end - m->rise_base_end) - (m->rise_delta_start - m->rise_base_start))
+                                      : (m->rise_delta_end - m->rise_delta_start);
+                m->latch_rise_valid      = (m->rise_active || recent_drop) && (rise_gain > 0.0f);
+                m->latch_on_excess       = m->rise_on_excess;
+                m->latch_rise_base0      = m->rise_on_excess ? m->rise_base_start : 0.0f;
+                m->latch_rise_base1      = m->rise_on_excess ? m->rise_base_end : 0.0f;
                 /* No rise, latched by the stall path, and the estimate was usable until at most 30 ms ago: it
                  * never saw the load angle grow because the rotor was stopped within a few milliseconds. That
                  * is itself the mark of a stiff stop. (Without a recently working estimate nothing is claimed:

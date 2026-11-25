@@ -59,6 +59,7 @@ static void Config_CommonDefaults(ag_config_t *cfg)
     /* ---------------------------------------------------------------- mechanics (brief section 16) */
     cfg->mechanics.motor_to_finger_ratio       = 1.0f;   /* UNKNOWN until the transmission is built. */
     cfg->mechanics.closing_direction           = 1.0f;   /* verify on hardware: `close` must move toward the pad */
+    cfg->mechanics.session_home                = 0.0f;   /* every enable takes the position it finds as home */
     cfg->mechanics.transmission_efficiency     = 1.0f;   /* UNKNOWN. 1.0 = direct drive. */
     cfg->mechanics.finger_length_m             = 0.050f; /* UNKNOWN. */
     cfg->mechanics.effective_contact_radius_m  = 0.050f; /* UNKNOWN. */
@@ -67,7 +68,6 @@ static void Config_CommonDefaults(ag_config_t *cfg)
     cfg->mechanics.finger_max_angle_rad        = 1.2f;   /* ~69 degrees of finger travel; adjust to the mechanism. */
     cfg->mechanics.backdrivable                = true;
     cfg->mechanics.geometry_verified           = false;
-    cfg->mechanics.jaw_m_per_rad               = 0.0f;   /* pivoting finger unless Config_SetScrewJaw() says otherwise */
 
     /* ---------------------------------------------------------------- rates (brief section 20) */
     cfg->rates.pwm_frequency_hz     = 20000u;
@@ -137,6 +137,12 @@ static void Config_CommonDefaults(ag_config_t *cfg)
     cfg->grip.hold_after_contact        = false;
     cfg->grip.dynamic_compliance_enabled= false;
     cfg->grip.rise_start_rad            = 0.4f;   /* well above the free-running load angle and its ripple */
+    cfg->grip.friction_map_enabled      = 0.0f;
+    cfg->grip.friction_map_auto_learn   = 0.0f;
+    cfg->grip.contact_excess_rad        = 0.40f;
+    cfg->grip.rise_excess_start_rad     = 0.15f;
+    cfg->grip.rise_excess_drop_frac     = 0.5f;
+    cfg->grip.rise_excess_lpf_hz        = 160.0f;   /* 1 ms */
     cfg->grip.energise_before_move      = false;
     cfg->grip.release_current_a         = 0.0f;
     cfg->grip.allow_blind_moves         = 0.0f;
@@ -168,6 +174,7 @@ static void Config_CommonDefaults(ag_config_t *cfg)
     cfg->control.stepper_microsteps     = 64u;
     cfg->control.stepper_dq_control     = true;
     cfg->control.closed_loop_approach   = false;  /* observer runs as an estimator; speed loop stays open */
+    cfg->control.observer_in_sync_drive = true;
 }
 
 void Config_LoadDefaults(ag_config_t *cfg, ag_motor_type_t motor_type)
@@ -241,10 +248,13 @@ void Config_LoadDefaults(ag_config_t *cfg, ag_motor_type_t motor_type)
          * Otherwise a board started from its button alone, with no `ident`, stays under the 0.3 A cap for
          * unknown motors and holds every object at 0.3 A whatever its class. `ident` still replaces them. */
         cfg->motor.rl_measured            = true;
+        /* The closed loop is not used with this motor, and the current-loop interrupt has no time to spare
+         * on the RA6T3 (37.5 us of 50 with the observer, stage idle, at -O2 [bench 2026-11-24]). */
+        cfg->control.observer_in_sync_drive = false;
         /* ...and known to better than the generic 10 %: voltage against current at standstill is a straight
          * line of 3.93 ohm with 36 mV of offset (2026-11-22), and nine minutes at 0.5 A add 5 to 7 %. With 5 %
          * the estimator works from 100 rad/s electrical at 0.6 A instead of 200, which a mechanism with
-         * friction needs: the vise takes 0.5 to 0.6 A to move at all (2026-11-24). */
+         * friction needs: the screw vise tried first took 0.5 to 0.6 A to move at all (2026-11-24). */
         cfg->motor.resistance_uncertainty = 0.05f;
         cfg->motor.kt_nm_per_a            = 0.0368f;
         cfg->motor.pole_pairs             = 7u;
@@ -294,8 +304,7 @@ void Config_LoadDefaults(ag_config_t *cfg, ag_motor_type_t motor_type)
 
     /* The mechanism, when the build names it (parameters are not stored, so a board that has to work from its
      * button alone after power-up needs them compiled in). AG_CFG_MECH_RATIO: plain motor-to-finger ratio, also
-     * used as a "virtual reduction" on a bare motor. AG_CFG_SCREW_LEAD_MM + AG_CFG_JAW_TRAVEL_MM: a jaw on a
-     * screw (millimetres of jaw travel per turn, and the travel from fully open to fully closed). */
+     * used as a "virtual reduction" on a bare motor. AG_CFG_MECH_FINGER30: the printed finger. */
 #ifdef AG_CFG_MECH_RATIO
     cfg->mechanics.motor_to_finger_ratio = (float) (AG_CFG_MECH_RATIO);
 #endif
@@ -303,67 +312,44 @@ void Config_LoadDefaults(ag_config_t *cfg, ag_motor_type_t motor_type)
     /* mechanism/finger (designed 2026-11-24): 12:60 and 12:72 spur gears, pad 48 mm from the pivot, 69 degrees
      * between the open-stop post and the wall. 80 % is a guess for two printed stages. The approach
      * accelerates fast enough to be at speed after 4 degrees of finger travel, because the whole swing is only
-     * 36 rad at the motor. Nothing here has met the hardware yet. */
+     * 36 rad at the motor. On the assembled mechanism the finger closes with negative motor rotation (seen
+     * 2026-11-25 with the phases wired as on the bench: "close" swung it to the open stop). */
     Config_SetGearedFinger(cfg, 30.0f, 0.048f, 1.204f, 0.8f);
-    cfg->grip.approach_accel_rad_s2 = 100.0f;
-#endif
-#ifdef AG_CFG_MECH_VISE1
-    /* The user's printed screw vise, as found on 2026-11-24 (docs/engineering-log.md). The screw takes 6 to
-     * 7 mNm to turn and has stiff places at both ends of a free zone, so: 0.5 A to close, a gentler and earlier
-     * stop than on the bare rotor, 0.8 A to open (a loaded printed thread needs more torque to break loose than
-     * it took to tighten), and a travel of 30 rad at the motor (4.8 turns) that ends just short of the stiff
-     * place on the closing side. The jaw must be parked at the open end of that zone when the stage is
-     * enabled: the firmware takes that position as its start. Class limits from two labelled runs of three
-     * hard and three soft closes: hard 0 to 0.7 rad/A, soft 1.1 to 3.1. The window starts just above the
-     * running friction (load angle 0.3 to 0.45 rad), where a soft object shows itself. */
-    cfg->mechanics.motor_to_finger_ratio = 25.0f;
-    cfg->grip.approach_current_a         = 0.50f;
-    cfg->grip.approach_speed_rad_s       = 25.0f;
-    cfg->grip.approach_accel_rad_s2      = 150.0f;
-    cfg->grip.load_angle_target_rad      = 0.80f;
-    cfg->grip.rise_start_rad             = 0.45f;
-    cfg->grip.release_current_a          = 0.80f;
-    cfg->grip.compliance_rigid_threshold = 0.9f;
-    cfg->grip.compliance_soft_threshold  = 1.0f;
+    cfg->grip.approach_accel_rad_s2  = 100.0f;
+    cfg->mechanics.closing_direction = -1.0f;
+    /* First runs, 2026-11-25. The wall is met 35.4 to 36.0 rad from the post, exactly where the swing ends, so
+     * an empty close was "no object" or a contact with the wall by chance: the travel now ends 34 rad from
+     * the post, and closing on nothing always says so (nothing thinner than 3 mm is gripped).
+     * Class limits from two labelled runs with a solid block and a sponge: the block reads 7.3 to 10.0 rad/A
+     * (the printed mechanism gives about 2 mm at the pad by itself), the sponge 12.6 to 19.9 when it is set
+     * against the wall. The band between them is narrow; a reading inside it gets no verdict. */
+    cfg->mechanics.finger_max_angle_rad  = 34.0f / 30.0f;
+    cfg->grip.compliance_rigid_threshold = 11.0f;
+    cfg->grip.compliance_soft_threshold  = 11.5f;
+    /* Later the same day: those limits did not hold. Traces at 2.5 kHz show the fast estimate at 0.35 to 0.55 rad
+     * while the gears run free, rippling by 0.1 rad, so the fixed start of the window (0.41) lies inside it and
+     * the window restarted on every dip: a block read 3 to 9 rad/A, a sponge 8 to 18. So the finger uses the
+     * friction map as well: the first close after an enable learns the free-running level, the window starts
+     * 0.15 rad above it on a 3 ms average and is dropped only when that average is back on the level, and the
+     * stop comes 0.6 rad above it (about the 1.0 rad it was, which stays in force). The gears do not hold the
+     * finger with the stage off, so every enable is a new home and a new map. Readings taken this way, first
+     * run on the mechanism the same day: block 12.0 to 13.9 rad/A (four grips), sponge 21.3 to 40.2 (seven);
+     * two grips of an object that was not noted read 17 and get no verdict. The learned level runs from -0.05
+     * to 0.33 rad along the travel. */
+    cfg->grip.friction_map_enabled       = 1.0f;
+    cfg->grip.friction_map_auto_learn    = 1.0f;
+    cfg->grip.contact_excess_rad         = 0.60f;
+    cfg->grip.rise_excess_start_rad      = 0.15f;
+    cfg->grip.rise_excess_drop_frac      = 1.0f;
+    cfg->grip.rise_excess_lpf_hz         = 50.0f;
+    cfg->grip.compliance_rigid_threshold = 15.0f;
+    cfg->grip.compliance_soft_threshold  = 19.0f;
 #endif
 #ifdef AG_CFG_MECH_CLOSING_DIR
     cfg->mechanics.closing_direction = ((float) (AG_CFG_MECH_CLOSING_DIR) < 0.0f) ? -1.0f : 1.0f;
 #endif
-#if defined(AG_CFG_SCREW_LEAD_MM) && defined(AG_CFG_JAW_TRAVEL_MM)
-#ifndef AG_CFG_SCREW_EFFICIENCY
-#define AG_CFG_SCREW_EFFICIENCY 0.0f
-#endif
-    Config_SetScrewJaw(cfg, (float) (AG_CFG_SCREW_LEAD_MM) * 1.0e-3f, (float) (AG_CFG_JAW_TRAVEL_MM) * 1.0e-3f,
-                       (float) (AG_CFG_SCREW_EFFICIENCY));
-#endif
 
     Config_Derive(cfg);
-}
-
-void Config_SetScrewJaw(ag_config_t *cfg, float lead_m, float travel_m, float efficiency)
-{
-    ag_mechanics_cfg_t *mc = &cfg->mechanics;
-    float span = mc->finger_max_angle_rad;           /* closing travel in finger units, from the open stop at 0 */
-    if ((lead_m <= 0.0f) || (travel_m <= 0.0f) || (span <= 0.0f))
-    {
-        return;
-    }
-    /* The gripper thinks in a finger angle: motor angle / ratio, force = torque * ratio * efficiency / radius.
-     * A screw fits that exactly when the full jaw travel is mapped onto the full finger range:
-     *   jaw position = finger angle * (travel / range)          the "radius" is travel / range
-     *   motor angle  = jaw position * 2 pi / lead               so ratio = 2 pi * radius / lead
-     *   jaw force    = torque * ratio * eff / radius = torque * 2 pi * eff / lead
-     * Every setting given in finger radians (open position, range, limits) keeps its meaning as a fraction of
-     * the travel. */
-    float jaw_per_rad = travel_m / span;
-    mc->motor_to_finger_ratio      = AG_TWO_PI * jaw_per_rad / lead_m;
-    mc->finger_length_m            = jaw_per_rad;
-    mc->effective_contact_radius_m = jaw_per_rad;
-    mc->jaw_m_per_rad              = jaw_per_rad;
-    if (efficiency > 0.0f)
-    {
-        mc->transmission_efficiency = AG_Clamp(efficiency, 0.05f, 1.0f);
-    }
 }
 
 void Config_SetGearedFinger(ag_config_t *cfg, float ratio, float pad_radius_m, float swing_rad, float efficiency)
@@ -378,7 +364,6 @@ void Config_SetGearedFinger(ag_config_t *cfg, float ratio, float pad_radius_m, f
     mc->effective_contact_radius_m = pad_radius_m;
     mc->finger_zero_angle_rad      = 0.0f;
     mc->finger_max_angle_rad       = swing_rad;
-    mc->jaw_m_per_rad              = 0.0f;
     mc->backdrivable               = true;
     cfg->limits.max_finger_angle_rad = swing_rad + 0.05f;
     if (efficiency > 0.0f)

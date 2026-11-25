@@ -1,0 +1,51 @@
+# 351116 OPEN enabled (not homed)
+# 357800 APPROACH approach
+# 359788 HOLD closed: no object detected
+# 361568 RELEASE release
+# 363480 OPEN open (position untrusted: home required)
+# 363872 APPROACH approach
+# 365860 HOLD closed: no object detected
+# 367700 RELEASE release
+# 369612 OPEN open (position untrusted: home required)
+# 372476 APPROACH approach
+# 374464 HOLD closed: no object detected
+# 377900 RELEASE release
+# 379812 OPEN open (position untrusted: home required)
+# 384096 APPROACH approach
+# 385736 CONTACT contact rise_valid=1 travel_rad=2.2620 d0=0.401 d1=1.006 raw_rad_per_a=16.600 object_rad_per_a=15.966 class=soft abrupt=0
+# 385836 HOLD holding
+# 387856 RELEASE release
+# 389412 OPEN open (position untrusted: home required)
+# 391024 APPROACH approach
+# 392684 CONTACT contact rise_valid=1 travel_rad=1.5580 d0=0.423 d1=1.008 raw_rad_per_a=11.930 object_rad_per_a=11.290 class=medium abrupt=0
+# 392784 HOLD holding
+# 394320 RELEASE release
+# 395936 OPEN open (position untrusted: home required)
+# 396632 APPROACH approach
+# 398292 CONTACT contact rise_valid=1 travel_rad=1.0370 d0=0.423 d1=1.002 raw_rad_per_a=7.997 object_rad_per_a=7.359 class=rigid abrupt=0
+# 398392 HOLD holding
+# 399656 RELEASE release
+# 401304 OPEN open (position untrusted: home required)
+# 408436 APPROACH approach
+# 409712 CONTACT contact rise_valid=1 travel_rad=2.0004 d0=0.421 d1=1.023 raw_rad_per_a=14.986 object_rad_per_a=14.342 class=soft abrupt=0
+# 409812 HOLD holding
+# 411224 RELEASE release
+# 412420 OPEN open (position untrusted: home required)
+# 412676 APPROACH approach
+# 413960 CONTACT contact rise_valid=1 travel_rad=1.8849 d0=0.411 d1=1.006 raw_rad_per_a=14.109 object_rad_per_a=13.473 class=soft abrupt=0
+# 414060 HOLD holding
+# 414592 RELEASE release
+# 415796 OPEN open (position untrusted: home required)
+# 416164 APPROACH approach
+# 417448 CONTACT contact rise_valid=1 travel_rad=1.0782 d0=0.418 d1=1.002 raw_rad_per_a=8.235 object_rad_per_a=7.598 class=rigid abrupt=0
+# 417548 HOLD holding
+# 418596 RELEASE release
+# 419868 OPEN open (position untrusted: home required)
+# 420324 APPROACH approach
+# 421608 CONTACT contact rise_valid=1 travel_rad=1.2265 d0=0.400 d1=1.017 raw_rad_per_a=8.878 object_rad_per_a=8.241 class=rigid abrupt=0
+# 421708 HOLD holding
+# 422380 RELEASE release
+# 423652 OPEN open (position untrusted: home required)
+# 426100 APPROACH approach
+# 427520 CONTACT contact rise_valid=1 travel_rad=2.5535 d0=0.404 d1=1.006 raw_rad_per_a=18.866 object_rad_per_a=18.231 class=soft abrupt=0
+# 427620 HOLD holding

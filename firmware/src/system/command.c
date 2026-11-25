@@ -37,6 +37,7 @@ static const param_desc_t s_params[] =
     PARAM("r_unc",           motor.resistance_uncertainty,         "-"),
     PARAM("ratio",           mechanics.motor_to_finger_ratio,      "-"),
     PARAM("closing_dir",     mechanics.closing_direction,          "-"),
+    PARAM("session_home",    mechanics.session_home,               "-"),
     PARAM("efficiency",      mechanics.transmission_efficiency,    "-"),
     PARAM("finger_len",      mechanics.finger_length_m,            "m"),
     PARAM("contact_radius",  mechanics.effective_contact_radius_m, "m"),
@@ -46,6 +47,12 @@ static const param_desc_t s_params[] =
     PARAM("approach_a",      grip.approach_accel_rad_s2,           "rad/s2"),
     PARAM("load_target",     grip.load_angle_target_rad,           "rad"),
     PARAM("rise_start",      grip.rise_start_rad,                  "rad"),
+    PARAM("exc_stop",        grip.contact_excess_rad,              "rad"),
+    PARAM("exc_start",       grip.rise_excess_start_rad,           "rad"),
+    PARAM("exc_drop",        grip.rise_excess_drop_frac,           "-"),
+    PARAM("exc_lpf",         grip.rise_excess_lpf_hz,              "Hz"),
+    PARAM("fmap",            grip.friction_map_enabled,            "-"),
+    PARAM("fmap_auto",       grip.friction_map_auto_learn,         "-"),
     PARAM("grip_i_min",      grip.grip_current_min_a,              "A"),
     PARAM("grip_i_max",      grip.grip_current_max_a,              "A"),
     PARAM("hold_soft",       grip.hold_current_soft_a,             "A"),
@@ -124,11 +131,6 @@ static void Command_Status(command_t *c)
     Fmt_Str(&f, " force_src=");      Fmt_UInt(&f, (uint32_t) gs->force.source);
     Fmt_Str(&f, " force_n=");        Fmt_Float(&f, gs->force.estimated_force_n, 2);
     Fmt_Str(&f, " rel_load=");       Fmt_Float(&f, gs->force.relative_load, 2);
-    if (c->cfg->mechanics.jaw_m_per_rad > 0.0f)
-    {
-        /* Screw jaw: how far the jaw has closed from its open stop. */
-        Fmt_Str(&f, " jaw_mm=");     Fmt_Float(&f, gs->finger_angle_est_rad * c->cfg->mechanics.jaw_m_per_rad * 1000.0f, 2);
-    }
     Fmt_Str(&f, " faults=");         Fmt_Hex(&f, gs->faults);
     Fmt_Str(&f, " cap=");            Fmt_Float(&f, Motor_CurrentCap(c->gripper->motor), 3);
     Fmt_Str(&f, " msg=\"");          Fmt_Str(&f, gs->message ? gs->message : ""); Fmt_Str(&f, "\"");
@@ -198,7 +200,7 @@ static void Command_Help(void)
     Command_Send("ok commands: enable disable home open close hold release status faults clear_fault ident\n"
                  "   set_current <A> set_torque <Nm> set_speed <rad/s> set_force <N> telemetry on|off|header\n"
                  "   set <param> <value> get <param> params verify_motor verify_geometry enc [zero|scan] ctrace [clear]\n"
-                 "   vise [<lead_mm> <travel_mm> [efficiency]] help\n");
+                 "   learn fmap [clear] jog <rad> isr help\n");
 }
 
 static bool Command_Gripper(command_t *c, gripper_cmd_t cmd)
@@ -330,6 +332,80 @@ void Command_Execute(command_t *c, const char *input)
         Fmt_Char(&f, '\n');
         Command_Send(buf);
     }
+    else if (strcmp(cmd, "isr") == 0)
+    {
+        /* Run time of the current-loop interrupt: when it returned after its trigger, last and longest since
+         * the previous `isr`, and how often it ran into the next period. */
+        float last_us = 0.0f, max_us = 0.0f;
+        uint32_t overruns = 0u;
+        AG_HAL_IsrTime(&last_us, &max_us, &overruns, true);
+        char buf[120];
+        fmt_t f;
+        Fmt_Init(&f, buf, sizeof(buf));
+        Fmt_Str(&f, "ok isr last_us=");  Fmt_Float(&f, last_us, 1);
+        Fmt_Str(&f, " max_us=");         Fmt_Float(&f, max_us, 1);
+        Fmt_Str(&f, " period_us=");      Fmt_Float(&f, 1.0e6f / (float) c->cfg->rates.pwm_frequency_hz, 1);
+        Fmt_Str(&f, " overruns=");       Fmt_UInt(&f, overruns);
+        Fmt_Char(&f, '\n');
+        Command_Send(buf);
+    }
+    else if (strcmp(cmd, "jog") == 0)
+    {
+        /* jog <motor rad>: move the jaw that far (positive closes) and call the new place home. */
+        float rad = 0.0f;
+        if ((argc >= 2) && Fmt_ParseFloat(argv[1], &rad) && Gripper_Jog(c->gripper, rad))
+        {
+            Command_Send("ok jog: moving, the new place is home\n");
+        }
+        else
+        {
+            ok = false;
+            Command_Send("err jog <motor rad>: only while open, not zero, at most 1.5 x the travel\n");
+        }
+    }
+    else if (strcmp(cmd, "learn") == 0)
+    {
+        /* Friction map: the next close runs to the end with the jaws empty, learns what the load angle reads
+         * along the travel, and opens again. */
+        if (Gripper_RequestLearn(c->gripper)) { Command_Send("ok the next close learns the mechanism: keep the jaws empty\n"); }
+        else { ok = false; Command_Send("err learn: only while open, with the map switched on (set fmap 1)\n"); }
+    }
+    else if (strcmp(cmd, "fmap") == 0)
+    {
+        /* What the friction map holds; `fmap clear` forgets it. */
+        motor_t *m = c->gripper->motor;
+        if ((argc >= 2) && (strcmp(argv[1], "clear") == 0)) { Motor_FrictionMapClear(m); }
+        const friction_map_t *fm = &m->fmap;
+        float lo = 0.0f, hi = 0.0f, sum = 0.0f;
+        if (fm->valid)
+        {
+            lo = hi = 0.001f * (float) fm->base_mrad[fm->first];
+            for (int32_t k = fm->first; k <= fm->last; k++)
+            {
+                float v = 0.001f * (float) fm->base_mrad[k];
+                lo = AG_Min(lo, v); hi = AG_Max(hi, v); sum += v;
+            }
+        }
+        char buf[200];
+        fmt_t f;
+        Fmt_Init(&f, buf, sizeof(buf));
+        Fmt_Str(&f, "ok fmap on=");      Fmt_UInt(&f, (c->cfg->grip.friction_map_enabled != 0.0f) ? 1u : 0u);
+        Fmt_Str(&f, " auto=");           Fmt_UInt(&f, (c->cfg->grip.friction_map_auto_learn != 0.0f) ? 1u : 0u);
+        Fmt_Str(&f, " valid=");          Fmt_UInt(&f, fm->valid ? 1u : 0u);
+        Fmt_Str(&f, " learning=");       Fmt_UInt(&f, fm->learning ? 1u : 0u);
+        if (fm->valid)
+        {
+            Fmt_Str(&f, " bins=");       Fmt_UInt(&f, fm->learned);
+            Fmt_Str(&f, " bin_rad=");    Fmt_Float(&f, fm->bin_rad, 4);
+            Fmt_Str(&f, " from_rad=");   Fmt_Float(&f, (float) fm->first * fm->bin_rad, 2);
+            Fmt_Str(&f, " to_rad=");     Fmt_Float(&f, (float) (fm->last + 1) * fm->bin_rad, 2);
+            Fmt_Str(&f, " min=");        Fmt_Float(&f, lo, 3);
+            Fmt_Str(&f, " mean=");       Fmt_Float(&f, sum / (float) (fm->last - fm->first + 1), 3);
+            Fmt_Str(&f, " max=");        Fmt_Float(&f, hi, 3);
+        }
+        Fmt_Char(&f, '\n');
+        Command_Send(buf);
+    }
     else if ((strcmp(cmd, "enc") == 0) && (argc >= 2) && (strcmp(argv[1], "scan") == 0)) { ok = Command_EncScan(c); }
     else if (strcmp(cmd, "enc") == 0)          { ok = Command_Enc((argc >= 2) && (strcmp(argv[1], "zero") == 0)); }
     else if (strcmp(cmd, "verify_motor") == 0)
@@ -337,60 +413,6 @@ void Command_Execute(command_t *c, const char *input)
         c->cfg->motor.params_verified = true;
         Config_Derive(c->cfg);
         Command_Send("ok motor parameters marked verified\n");
-    }
-    else if (strcmp(cmd, "vise") == 0)
-    {
-        /* vise <lead_mm> <travel_mm> [efficiency]: describe a jaw on a screw; `vise` alone reports. */
-        float lead_mm = 0.0f, travel_mm = 0.0f, eff = 0.0f;
-        gripper_state_t state = Gripper_Status(c->gripper)->state;
-        if (argc == 1)
-        {
-            /* report only */
-        }
-        else if ((argc < 3) || !Fmt_ParseFloat(argv[1], &lead_mm) || !Fmt_ParseFloat(argv[2], &travel_mm) ||
-                 ((argc >= 4) && !Fmt_ParseFloat(argv[3], &eff)) || (lead_mm <= 0.0f) || (travel_mm <= 0.0f) ||
-                 (eff < 0.0f) || (eff > 1.0f))
-        {
-            ok = false;
-            Command_Send("err vise <lead_mm> <travel_mm> [efficiency 0..1]\n");
-        }
-        else if ((state != GRIPPER_DISABLED) && (state != GRIPPER_OPEN))
-        {
-            ok = false;
-            Command_Send("err only while disabled or open\n");
-        }
-        else
-        {
-            Config_SetScrewJaw(c->cfg, lead_mm * 1.0e-3f, travel_mm * 1.0e-3f, eff);
-            Config_Derive(c->cfg);
-        }
-        if (ok)
-        {
-            const ag_mechanics_cfg_t *mc = &c->cfg->mechanics;
-            char buf[160];
-            fmt_t f;
-            Fmt_Init(&f, buf, sizeof(buf));
-            if (mc->jaw_m_per_rad <= 0.0f)
-            {
-                Fmt_Str(&f, "ok vise not set (pivoting finger, ratio=");
-                Fmt_Float(&f, mc->motor_to_finger_ratio, 2);
-                Fmt_Str(&f, ")\n");
-            }
-            else
-            {
-                /* Jaw force per amp of torque-producing current: Kt * ratio * efficiency / radius. */
-                float n_per_a = c->cfg->motor.kt_nm_per_a * mc->motor_to_finger_ratio * mc->transmission_efficiency /
-                                mc->effective_contact_radius_m;
-                Fmt_Str(&f, "ok vise ratio=");       Fmt_Float(&f, mc->motor_to_finger_ratio, 2);
-                Fmt_Str(&f, " travel_mm=");          Fmt_Float(&f, mc->finger_max_angle_rad * mc->jaw_m_per_rad * 1000.0f, 2);
-                Fmt_Str(&f, " mm_per_motor_rev=");   Fmt_Float(&f, AG_TWO_PI * mc->jaw_m_per_rad * 1000.0f / mc->motor_to_finger_ratio, 3);
-                Fmt_Str(&f, " efficiency=");         Fmt_Float(&f, mc->transmission_efficiency, 2);
-                Fmt_Str(&f, " n_per_a=");            Fmt_Float(&f, n_per_a, 1);
-                Fmt_Str(&f, " approach_mm_s=");      Fmt_Float(&f, c->cfg->grip.approach_speed_rad_s * mc->jaw_m_per_rad * 1000.0f / mc->motor_to_finger_ratio, 2);
-                Fmt_Char(&f, '\n');
-            }
-            Command_Send(buf);
-        }
     }
     else if (strcmp(cmd, "verify_geometry") == 0)
     {

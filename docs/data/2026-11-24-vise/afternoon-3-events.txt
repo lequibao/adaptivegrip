@@ -1,0 +1,184 @@
+# 200824 DISABLED faults cleared
+# 202420 OPEN enabled (not homed)
+# 203156 APPROACH approach
+# 204528 CONTACT contact rise_valid=1 travel_rad=0.1310 d0=0.517 d1=0.807 raw_rad_per_a=1.147 object_rad_per_a=0.783 class=rigid abrupt=0
+# 204628 HOLD holding
+# 205048 RELEASE release
+# 206496 OPEN open (position untrusted: home required)
+# 213684 APPROACH approach
+# 214304 CONTACT contact rise_valid=1 travel_rad=0.1875 d0=0.484 d1=0.803 raw_rad_per_a=1.476 object_rad_per_a=1.118 class=soft abrupt=0
+# 214404 HOLD holding
+# 215820 RELEASE release
+# 216396 OPEN open (position untrusted: home required)
+# 216996 APPROACH approach
+# 217616 CONTACT contact rise_valid=1 travel_rad=0.5186 d0=0.459 d1=0.806 raw_rad_per_a=3.729 object_rad_per_a=3.373 class=soft abrupt=0
+# 217716 HOLD holding
+# 218220 RELEASE release
+# 218796 OPEN open (position untrusted: home required)
+# 219784 APPROACH approach
+# 220404 CONTACT contact rise_valid=1 travel_rad=0.0752 d0=0.477 d1=0.811 raw_rad_per_a=0.565 object_rad_per_a=0.206 class=rigid abrupt=0
+# 220504 HOLD holding
+# 221332 RELEASE release
+# 221840 OPEN open (position untrusted: home required)
+# 222301 APPROACH approach
+# 222912 CONTACT contact rise_valid=1 travel_rad=0.1269 d0=0.462 d1=0.840 raw_rad_per_a=0.849 object_rad_per_a=0.488 class=rigid abrupt=0
+# 223012 HOLD holding
+# 223440 RELEASE release
+# 223948 OPEN open (position untrusted: home required)
+# 224828 APPROACH approach
+# 225448 CONTACT contact rise_valid=1 travel_rad=0.1104 d0=0.515 d1=0.819 raw_rad_per_a=0.928 object_rad_per_a=0.563 class=rigid abrupt=0
+# 225548 HOLD holding
+# 226901 RELEASE release
+# 227408 OPEN open (position untrusted: home required)
+# 228308 APPROACH approach
+# 228928 CONTACT contact rise_valid=1 travel_rad=0.1165 d0=0.478 d1=0.809 raw_rad_per_a=0.882 object_rad_per_a=0.523 class=rigid abrupt=0
+# 229028 HOLD holding
+# 229472 RELEASE release
+# 229980 OPEN open (position untrusted: home required)
+# 233780 APPROACH approach
+# 234796 CONTACT contact rise_valid=1 travel_rad=0.0926 d0=0.462 d1=0.827 raw_rad_per_a=0.639 object_rad_per_a=0.280 class=rigid abrupt=0
+# 234896 HOLD holding
+# 236128 RELEASE release
+# 237132 OPEN open (position untrusted: home required)
+# 237440 APPROACH approach
+# 238320 CONTACT contact rise_valid=1 travel_rad=0.1239 d0=0.451 d1=0.827 raw_rad_per_a=0.826 object_rad_per_a=0.468 class=rigid abrupt=0
+# 238420 HOLD holding
+# 238944 RELEASE release
+# 239981 OPEN open (position untrusted: home required)
+# 240625 APPROACH approach
+# 241665 CONTACT contact rise_valid=1 travel_rad=0.0011 d0=0.504 d1=0.800 raw_rad_per_a=0.010 object_rad_per_a=0.000 class=rigid abrupt=0
+# 241765 HOLD holding
+# 243445 RELEASE release
+# 244485 OPEN open (position untrusted: home required)
+# 249893 APPROACH approach
+# 250457 CONTACT contact rise_valid=1 travel_rad=0.0715 d0=0.495 d1=0.835 raw_rad_per_a=0.537 object_rad_per_a=0.173 class=rigid abrupt=0
+# 250557 HOLD holding
+# 251669 RELEASE release
+# 252109 OPEN open (position untrusted: home required)
+# 257785 APPROACH approach
+# 258905 CONTACT contact rise_valid=1 travel_rad=0.1548 d0=0.471 d1=0.805 raw_rad_per_a=1.156 object_rad_per_a=0.798 class=rigid abrupt=0
+# 259005 HOLD holding
+# 259737 RELEASE release
+# 260873 OPEN open (position untrusted: home required)
+# 1712 OPEN enabled (not homed)
+# 3356 APPROACH approach
+# 3976 CONTACT contact rise_valid=1 travel_rad=0.1125 d0=0.464 d1=0.806 raw_rad_per_a=0.821 object_rad_per_a=0.464 class=rigid abrupt=0
+# 4076 HOLD holding
+# 4732 RELEASE release
+# 5240 OPEN open (position untrusted: home required)
+# 5644 APPROACH approach
+# 7184 HOLD closed: no object detected
+# 7476 RELEASE release
+# 9289 OPEN open (position untrusted: home required)
+# 9773 APPROACH approach
+# 10393 CONTACT contact rise_valid=1 travel_rad=0.1088 d0=0.450 d1=0.805 raw_rad_per_a=0.762 object_rad_per_a=0.407 class=rigid abrupt=0
+# 10493 HOLD holding
+# 10913 RELEASE release
+# 11421 OPEN open (position untrusted: home required)
+# 12153 APPROACH approach
+# 12768 CONTACT contact rise_valid=1 travel_rad=0.0821 d0=0.450 d1=0.809 raw_rad_per_a=0.569 object_rad_per_a=0.214 class=rigid abrupt=0
+# 12869 HOLD holding
+# 13229 RELEASE release
+# 13737 OPEN open (position untrusted: home required)
+# 14237 APPROACH approach
+# 14854 CONTACT contact rise_valid=1 travel_rad=0.1289 d0=0.451 d1=0.831 raw_rad_per_a=0.850 object_rad_per_a=0.491 class=rigid abrupt=0
+# 14953 HOLD holding
+# 15313 RELEASE release
+# 15821 OPEN open (position untrusted: home required)
+# 16289 APPROACH approach
+# 16905 CONTACT contact rise_valid=1 travel_rad=0.0806 d0=0.452 d1=0.801 raw_rad_per_a=0.573 object_rad_per_a=0.218 class=rigid abrupt=0
+# 17005 HOLD holding
+# 3980 OPEN enabled (not homed)
+# 4960 APPROACH approach
+# 6280 CONTACT contact rise_valid=1 travel_rad=0.1488 d0=0.467 d1=0.802 raw_rad_per_a=1.109 object_rad_per_a=0.752 class=rigid abrupt=0
+# 6380 HOLD holding
+# 7192 RELEASE release
+# 8576 OPEN open (position untrusted: home required)
+# 8964 APPROACH approach
+# 9504 CONTACT contact rise_valid=1 travel_rad=0.1231 d0=0.453 d1=0.840 raw_rad_per_a=0.802 object_rad_per_a=0.442 class=rigid abrupt=0
+# 9604 HOLD holding
+# 10092 RELEASE release
+# 10601 OPEN open (position untrusted: home required)
+# 11008 APPROACH approach
+# 12268 CONTACT contact rise_valid=1 travel_rad=0.1758 d0=0.482 d1=0.811 raw_rad_per_a=1.348 object_rad_per_a=0.988 class=medium abrupt=0
+# 12368 HOLD holding
+# 13301 RELEASE release
+# 14720 OPEN open (position untrusted: home required)
+# 14996 APPROACH approach
+# 15424 CONTACT contact rise_valid=1 travel_rad=0.1245 d0=0.479 d1=0.805 raw_rad_per_a=0.959 object_rad_per_a=0.601 class=rigid abrupt=0
+# 15524 HOLD holding
+# 15908 RELEASE release
+# 16416 OPEN open (position untrusted: home required)
+# 19216 APPROACH approach
+# 20088 CONTACT contact rise_valid=1 travel_rad=0.1512 d0=0.457 d1=0.829 raw_rad_per_a=1.021 object_rad_per_a=0.662 class=rigid abrupt=0
+# 20188 HOLD holding
+# 20592 RELEASE release
+# 21416 OPEN open (position untrusted: home required)
+# 3612 OPEN enabled (not homed)
+# 5364 APPROACH approach
+# 6020 CONTACT contact rise_valid=1 travel_rad=0.1170 d0=0.468 d1=0.821 raw_rad_per_a=0.834 object_rad_per_a=0.475 class=rigid abrupt=0
+# 6120 HOLD holding
+# 7380 RELEASE release
+# 7932 OPEN open (position untrusted: home required)
+# 8540 APPROACH approach
+# 9196 CONTACT contact rise_valid=1 travel_rad=0.1428 d0=0.460 d1=0.804 raw_rad_per_a=1.034 object_rad_per_a=0.678 class=rigid abrupt=0
+# 9296 HOLD holding
+# 9740 RELEASE release
+# 10292 OPEN open (position untrusted: home required)
+# 10768 APPROACH approach
+# 11424 CONTACT contact rise_valid=1 travel_rad=0.1183 d0=0.464 d1=0.807 raw_rad_per_a=0.861 object_rad_per_a=0.504 class=rigid abrupt=0
+# 11524 HOLD holding
+# 12076 RELEASE release
+# 12628 OPEN open (position untrusted: home required)
+# 13372 APPROACH approach
+# 14024 CONTACT contact rise_valid=1 travel_rad=0.1265 d0=0.454 d1=0.800 raw_rad_per_a=0.908 object_rad_per_a=0.553 class=rigid abrupt=0
+# 14124 HOLD holding
+# 14596 RELEASE release
+# 15148 OPEN open (position untrusted: home required)
+# 15640 APPROACH approach
+# 16296 CONTACT contact rise_valid=1 travel_rad=0.1307 d0=0.467 d1=0.825 raw_rad_per_a=0.921 object_rad_per_a=0.561 class=rigid abrupt=0
+# 16396 HOLD holding
+# 16748 RELEASE release
+# 17300 OPEN open (position untrusted: home required)
+# 17816 APPROACH approach
+# 18472 CONTACT contact rise_valid=1 travel_rad=0.1269 d0=0.460 d1=0.805 raw_rad_per_a=0.917 object_rad_per_a=0.561 class=rigid abrupt=0
+# 18572 HOLD holding
+# 18880 RELEASE release
+# 19432 OPEN open (position untrusted: home required)
+# 21636 APPROACH approach
+# 22236 CONTACT contact rise_valid=1 travel_rad=0.1446 d0=0.456 d1=0.808 raw_rad_per_a=1.024 object_rad_per_a=0.668 class=rigid abrupt=0
+# 22336 HOLD holding
+# 23216 RELEASE release
+# 23701 OPEN open (position untrusted: home required)
+# 30556 APPROACH approach
+# 31212 CONTACT contact rise_valid=1 travel_rad=0.1159 d0=0.468 d1=0.805 raw_rad_per_a=0.859 object_rad_per_a=0.502 class=rigid abrupt=0
+# 31312 HOLD holding
+# 33201 RELEASE release
+# 33752 OPEN open (position untrusted: home required)
+# 73508 APPROACH approach
+# 74164 CONTACT contact rise_valid=1 travel_rad=0.0985 d0=0.535 d1=0.863 raw_rad_per_a=0.788 object_rad_per_a=0.413 class=rigid abrupt=0
+# 74264 HOLD holding
+# 75520 RELEASE release
+# 76072 OPEN open (position untrusted: home required)
+# 76852 APPROACH approach
+# 77508 CONTACT contact rise_valid=1 travel_rad=0.0758 d0=0.463 d1=0.801 raw_rad_per_a=0.559 object_rad_per_a=0.203 class=rigid abrupt=0
+# 77608 HOLD holding
+# 78572 RELEASE release
+# 79124 OPEN open (position untrusted: home required)
+# 79768 APPROACH approach
+# 80419 CONTACT contact rise_valid=1 travel_rad=0.1260 d0=0.457 d1=0.847 raw_rad_per_a=0.819 object_rad_per_a=0.457 class=rigid abrupt=0
+# 80520 HOLD holding
+# 80832 RELEASE release
+# 81384 OPEN open (position untrusted: home required)
+# 99632 APPROACH approach
+# 100156 CONTACT contact rise_valid=1 travel_rad=0.3024 d0=0.456 d1=0.832 raw_rad_per_a=2.022 object_rad_per_a=1.663 class=soft abrupt=0
+# 100256 HOLD holding
+# 1892 OPEN enabled (not homed)
+# 3916 APPROACH approach
+# 5520 HOLD closed: no object detected
+# 5944 RELEASE release
+# 7756 OPEN open (position untrusted: home required)
+# 11168 APPROACH approach
+# 12492 CONTACT contact rise_valid=1 travel_rad=0.1362 d0=0.455 d1=0.815 raw_rad_per_a=0.945 object_rad_per_a=0.588 class=rigid abrupt=0
+# 12592 HOLD holding
+Binary file build/display_lan2.txt matches

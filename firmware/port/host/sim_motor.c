@@ -188,6 +188,13 @@ void Sim_Step(sim_motor_t *s, const float *duty, uint8_t count, float period_s, 
         float t_ext = Sim_ExternalTorque(s);
         float friction = p->B * s->omega_m;
         float coul = p->coulomb;
+        if ((p->bump_nm > 0.0f) && (p->bump_period_rad > 0.0f))
+        {
+            /* Friction of the mechanism that depends on where it is: zero for half the period, a smooth
+             * hump over the other half. */
+            float c = cosf(6.2831853f * (s->theta_m - p->bump_phase_rad) / p->bump_period_rad);
+            if (c > 0.0f) { coul += p->bump_nm * c * c; }
+        }
         float net = torque + t_ext - friction;
         /* Coulomb friction with stiction: if nearly stopped and net < coulomb, stay stopped. */
         if (AG_Abs(s->omega_m) < 1e-3f && AG_Abs(net) <= coul)

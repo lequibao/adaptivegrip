@@ -39,14 +39,10 @@ set(AG_MOTOR_PROFILE "" CACHE STRING "Motor profile for the defaults: empty or 2
 
 # The mechanism behind the motor. Parameters set on the console are lost at reset, so a board that must work from
 # its button alone after power-up needs them here. Either a plain ratio (also a "virtual reduction" that makes
-# the closing move long enough on a bare motor, e.g. 150), or a jaw on a screw: millimetres of jaw travel per
-# motor turn and the travel from fully open to fully closed. The screw takes precedence over the ratio.
+# the closing move long enough on a bare motor, e.g. 150), or the named mechanism: "finger30" = the printed
+# single finger in mechanism/finger (30:1 spur gears).
 set(AG_MECH_RATIO "" CACHE STRING "Motor turns per finger turn (empty = 1, direct drive)")
-set(AG_SCREW_LEAD_MM "" CACHE STRING "Screw jaw: jaw travel per motor turn in mm (empty = no screw)")
-set(AG_JAW_TRAVEL_MM "" CACHE STRING "Screw jaw: travel from fully open to fully closed in mm")
-set(AG_SCREW_EFFICIENCY "" CACHE STRING "Screw jaw: efficiency 0..1 (empty = keep the default)")
-# A named mechanism instead: "finger30" = the printed single finger in mechanism/finger (30:1 spur gears).
-set(AG_MECHANISM "" CACHE STRING "Mechanism preset: empty, finger30 or vise1")
+set(AG_MECHANISM "" CACHE STRING "Mechanism preset: empty (bare motor) or finger30")
 set(AG_MECH_CLOSING_DIR "" CACHE STRING "+1 or -1: motor direction that closes (empty = +1)")
 
 # Reference shaft encoder for validating the sensorless estimates (never used for control).
@@ -133,10 +129,8 @@ elseif(NOT AG_MOTOR_PROFILE STREQUAL "")
 endif()
 if(AG_MECHANISM STREQUAL "finger30")
     target_compile_definitions(adaptivegrip.elf PRIVATE AG_CFG_MECH_FINGER30=1)
-elseif(AG_MECHANISM STREQUAL "vise1")
-    target_compile_definitions(adaptivegrip.elf PRIVATE AG_CFG_MECH_VISE1=1)
 elseif(NOT AG_MECHANISM STREQUAL "")
-    message(FATAL_ERROR "Unknown AG_MECHANISM '${AG_MECHANISM}' (known: finger30, vise1)")
+    message(FATAL_ERROR "Unknown AG_MECHANISM '${AG_MECHANISM}' (known: finger30)")
 endif()
 if(NOT AG_MECH_CLOSING_DIR STREQUAL "")
     target_compile_definitions(adaptivegrip.elf PRIVATE AG_CFG_MECH_CLOSING_DIR=${AG_MECH_CLOSING_DIR})
@@ -144,21 +138,13 @@ endif()
 if(NOT AG_MECH_RATIO STREQUAL "")
     target_compile_definitions(adaptivegrip.elf PRIVATE AG_CFG_MECH_RATIO=${AG_MECH_RATIO})
 endif()
-if(NOT AG_SCREW_LEAD_MM STREQUAL "")
-    if(AG_JAW_TRAVEL_MM STREQUAL "")
-        message(FATAL_ERROR "AG_SCREW_LEAD_MM needs AG_JAW_TRAVEL_MM as well")
-    endif()
-    target_compile_definitions(adaptivegrip.elf PRIVATE
-        AG_CFG_SCREW_LEAD_MM=${AG_SCREW_LEAD_MM}
-        AG_CFG_JAW_TRAVEL_MM=${AG_JAW_TRAVEL_MM})
-    if(NOT AG_SCREW_EFFICIENCY STREQUAL "")
-        target_compile_definitions(adaptivegrip.elf PRIVATE AG_CFG_SCREW_EFFICIENCY=${AG_SCREW_EFFICIENCY})
-    endif()
-endif()
 
+# Both configurations are optimised. With -Og the 20 kHz current-loop interrupt returned 45 us into its 50 us
+# period with the stage merely idle, and one more thing to do in it (the learning pass of the friction map)
+# starved the main loop for the whole move [bench 2026-11-24, console `isr`]. Debug keeps the fuller symbols.
 target_compile_options(adaptivegrip.elf PRIVATE
     -Wall -Wno-unused-parameter
-    $<$<CONFIG:Debug>:-Og -g3>
+    $<$<CONFIG:Debug>:-O2 -g3>
     $<$<CONFIG:Release>:-O2 -g>)
 
 target_link_options(adaptivegrip.elf PRIVATE

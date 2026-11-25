@@ -1,0 +1,40 @@
+# 1496 OPEN enabled (not homed)
+# 2760 APPROACH approach
+# 4748 HOLD closed: no object detected
+# 6140 RELEASE release
+# 8052 OPEN open (position untrusted: home required)
+# 27684 APPROACH approach
+# 29272 CONTACT contact rise_valid=1 travel_rad=1.2811 d0=0.407 d1=1.034 raw_rad_per_a=9.216 object_rad_per_a=8.572 class=rigid abrupt=0
+# 29372 HOLD holding
+# 30292 RELEASE release
+# 31864 OPEN open (position untrusted: home required)
+# 32032 APPROACH approach
+# 33616 CONTACT contact rise_valid=1 travel_rad=0.4915 d0=0.412 d1=1.025 raw_rad_per_a=3.608 object_rad_per_a=2.966 class=rigid abrupt=0
+# 33716 HOLD holding
+# 34048 RELEASE release
+# 35620 OPEN open (position untrusted: home required)
+# 40248 APPROACH approach
+# 41668 CONTACT contact rise_valid=1 travel_rad=1.6806 d0=0.403 d1=1.014 raw_rad_per_a=12.260 object_rad_per_a=11.624 class=soft abrupt=0
+# 41768 HOLD holding
+# 42872 RELEASE release
+# 44212 OPEN open (position untrusted: home required)
+# 44332 APPROACH approach
+# 45740 CONTACT contact rise_valid=1 travel_rad=1.2259 d0=0.409 d1=1.006 raw_rad_per_a=9.144 object_rad_per_a=8.508 class=rigid abrupt=0
+# 45840 HOLD holding
+# 47668 RELEASE release
+# 49076 OPEN open (position untrusted: home required)
+# 49320 APPROACH approach
+# 50652 CONTACT contact rise_valid=1 travel_rad=1.6561 d0=0.401 d1=1.011 raw_rad_per_a=12.091 object_rad_per_a=11.455 class=medium abrupt=0
+# 50752 HOLD holding
+# 52536 RELEASE release
+# 53824 OPEN open (position untrusted: home required)
+# 53980 APPROACH approach
+# 55356 CONTACT contact rise_valid=1 travel_rad=2.4727 d0=0.402 d1=1.001 raw_rad_per_a=18.308 object_rad_per_a=17.675 class=soft abrupt=0
+# 55456 HOLD holding
+# 56884 RELEASE release
+# 58180 OPEN open (position untrusted: home required)
+# 58396 APPROACH approach
+# 59772 CONTACT contact rise_valid=1 travel_rad=2.1090 d0=0.430 d1=1.010 raw_rad_per_a=16.324 object_rad_per_a=15.682 class=soft abrupt=0
+# 59872 HOLD holding
+# 92156 RELEASE release
+# 93452 OPEN open (position untrusted: home required)

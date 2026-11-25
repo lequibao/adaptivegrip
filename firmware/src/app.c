@@ -135,7 +135,7 @@ static void App_Events(uint32_t now_ms)
     }
     g_app.last_state = gs->state;
 
-    char  line[200];
+    char  line[256];
     fmt_t f;
     Fmt_Init(&f, line, sizeof(line));
     Fmt_Str(&f, "# ");
@@ -155,6 +155,12 @@ static void App_Events(uint32_t now_ms)
         Fmt_Str(&f, " object_rad_per_a="); Fmt_Float(&f, gs->compliance.relative_compliance, 3);
         Fmt_Str(&f, " class=");        Fmt_Str(&f, Compliance_ClassName(gs->object_class));
         Fmt_Str(&f, " abrupt=");       Fmt_UInt(&f, m->latch_abrupt ? 1u : 0u);
+        if (m->latch_on_excess)
+        {
+            /* Measured on the excess over the friction map: the learned level at both ends of the rise. */
+            Fmt_Str(&f, " b0=");       Fmt_Float(&f, m->latch_rise_base0, 3);
+            Fmt_Str(&f, " b1=");       Fmt_Float(&f, m->latch_rise_base1, 3);
+        }
     }
     Fmt_Char(&f, '\n');
     if (!f.overflow && (AG_HAL_UartTxFree() >= f.len))
