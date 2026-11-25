@@ -57,6 +57,8 @@ extern app_t g_app;
 
 void App_Init(void);
 void App_Step(void);
+/** What LED2 shows: steady = holding a rigid object, blinking = a soft one, fast flicker = fault, else dark. */
+bool App_VerdictLed(const gripper_status_t *gs, bool fault, uint32_t now_ms);
 /** Hooks installed in the HAL. */
 void App_CurrentIsr(const ag_hal_adc_frame_t *frame, void *ctx);
 void App_TickIsr(void *ctx);

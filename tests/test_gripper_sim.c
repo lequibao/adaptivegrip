@@ -217,15 +217,28 @@ static float DynamicModeTest(float object_k, ag_object_class_t expected_class)
     bool saw_grip = false;
     bool saw_contact = false;
     uint32_t hold_ms = 0u;
+    uint32_t led2_on = 0u;
+    uint32_t led2_off = 0u;
     for (uint32_t t = 0; t < 6000u && hold_ms < 1500u; t += 5u)
     {
         HostHal_RunMs(5); App_Step(); Drain();
         if (g_app.gripper.state == GRIPPER_GRIP)    { saw_grip = true; }
         if (g_app.gripper.state == GRIPPER_CONTACT) { saw_contact = true; }
         hold_ms = (g_app.gripper.state == GRIPPER_HOLD) ? hold_ms + 5u : 0u;
+        if (hold_ms == 0u) { led2_on = 0u; led2_off = 0u; }
+        else if (HostHal_Led(1u)) { led2_on++; } else { led2_off++; }
     }
     const gripper_status_t *gs = Gripper_Status(&g_app.gripper);
     CHECK_MSG(hold_ms >= 1500u, "state=%s msg=%s", Gripper_StateName(g_app.gripper.state), gs->message);
+    /* LED2 during the hold: steady for the rigid object, blinking (about half the time on) for the soft one. */
+    if (expected_class == AG_OBJECT_RIGID)
+    {
+        CHECK_MSG((led2_off == 0u) && (led2_on > 0u), "LED2 on %lu, off %lu samples", (unsigned long) led2_on, (unsigned long) led2_off);
+    }
+    else if (expected_class == AG_OBJECT_SOFT)
+    {
+        CHECK_MSG((led2_on > 100u) && (led2_off > 100u), "LED2 on %lu, off %lu samples", (unsigned long) led2_on, (unsigned long) led2_off);
+    }
     CHECK(saw_contact);
     CHECK(!saw_grip);                               /* no quasi-static loading, no probe */
     CHECK(!gs->no_object);
@@ -358,6 +371,14 @@ static void ButtonTest(void)
     for (int k = 0; k < 100; k++) { HostHal_RunMs(5); App_Step(); Drain(); if (!HostHal_Led(0u)) { led_dark = true; } }
     CHECK(g_app.gripper.state == GRIPPER_HOLD || g_app.gripper.state == GRIPPER_GRIP);
     CHECK(!led_dark);
+    /* LED2 on the board follows the verdict rule for whatever this hold is (the rule itself: VerdictLedTest). */
+    int led2_wrong = 0;
+    for (int k = 0; k < 100; k++)
+    {
+        HostHal_RunMs(5); App_Step(); Drain();
+        if (HostHal_Led(1u) != App_VerdictLed(Gripper_Status(&g_app.gripper), false, g_app.time_ms)) { led2_wrong++; }
+    }
+    CHECK_MSG(led2_wrong == 0, "LED2 differs from the rule in %d of 100 samples", led2_wrong);
 
     /* Something in the way of the return move: the rotor must be stopped there, not ground past. The speed
      * floor is raised so that the "fast enough for the back-EMF" clause is false, as it is on the bench motor;
@@ -384,6 +405,50 @@ static void ButtonTest(void)
     PressButton();                                             /* ... is cleared by a press */
     CHECK(RunUntilState(GRIPPER_DISABLED, 200) == GRIPPER_DISABLED);
     CHECK(Fault_Get() == 0u);
+}
+
+/* LED2 shows the verdict on the object held: steady for rigid, blinking for soft, dark for anything else, and a
+ * fast flicker for a fault whatever the state. Sampled every millisecond over two seconds. */
+static void VerdictLedTest(void)
+{
+    gripper_status_t gs;
+    memset(&gs, 0, sizeof(gs));
+    int on, changes;
+    bool last;
+#define SAMPLE_LED(fault_) do { on = 0; changes = 0; last = App_VerdictLed(&gs, (fault_), 0u); \
+        for (uint32_t t = 0u; t < 2000u; t++) { bool v = App_VerdictLed(&gs, (fault_), t); \
+            if (v) { on++; } if (v != last) { changes++; last = v; } } } while (0)
+
+    gs.state = GRIPPER_HOLD; gs.no_object = false; gs.object_class = AG_OBJECT_RIGID;
+    SAMPLE_LED(false);
+    CHECK_MSG((on == 2000) && (changes == 0), "rigid: on %d ms, %d changes", on, changes);
+
+    gs.object_class = AG_OBJECT_SOFT;
+    SAMPLE_LED(false);
+    CHECK_MSG((on == 1000) && (changes == 9), "soft: on %d ms, %d changes (2.5 Hz expected)", on, changes);
+
+    gs.object_class = AG_OBJECT_MEDIUM;
+    SAMPLE_LED(false);
+    CHECK_MSG(on == 0, "medium: on %d ms", on);
+    gs.object_class = AG_OBJECT_UNKNOWN;
+    SAMPLE_LED(false);
+    CHECK_MSG(on == 0, "unknown: on %d ms", on);
+
+    gs.object_class = AG_OBJECT_RIGID; gs.no_object = true;        /* closed on nothing */
+    SAMPLE_LED(false);
+    CHECK_MSG(on == 0, "no object: on %d ms", on);
+
+    gs.no_object = false; gs.state = GRIPPER_OPEN;                 /* the verdict of the last grip does not linger */
+    SAMPLE_LED(false);
+    CHECK_MSG(on == 0, "open: on %d ms", on);
+    gs.state = GRIPPER_APPROACH;
+    SAMPLE_LED(false);
+    CHECK_MSG(on == 0, "approach: on %d ms", on);
+
+    gs.state = GRIPPER_HOLD;                                       /* a fault overrides a rigid hold's steady light */
+    SAMPLE_LED(true);
+    CHECK_MSG((on == 1000) && (changes == 39), "fault: on %d ms, %d changes (10 Hz expected)", on, changes);
+#undef SAMPLE_LED
 }
 
 /* The microsecond clock wraps every 71.6 minutes. The application's millisecond time must run on through it:
@@ -415,6 +480,8 @@ void Test_GripperSim(void)
     ClockWrapTest();
     TEST_SUITE("gripper_sim: one-button operation");
     ButtonTest();
+    TEST_SUITE("gripper_sim: verdict on LED2");
+    VerdictLedTest();
     TEST_SUITE("gripper_sim: hold after contact, object judged during the approach");
     float c_rigid = DynamicModeTest(60.0f, AG_OBJECT_RIGID);
     float c_soft  = DynamicModeTest(0.3f, AG_OBJECT_SOFT);

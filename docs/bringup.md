@@ -52,6 +52,18 @@ Check: LED1 blinks slowly (600 ms), `status` answers with `state=DISABLED`, tele
 LED2 blinking fast (8 Hz) means a HardFault was trapped: the outputs are off and `g_fault_record` holds the fault
 registers (read it over SWD at the address `arm-none-eabi-nm` gives). Reset to recover.
 
+The two LEDs in normal operation:
+
+| LED | Shows | Meaning |
+|---|---|---|
+| LED1 | slow blink (600 ms) | stage disabled |
+| LED1 | fast blink (150 ms) | enabled, open or opening |
+| LED1 | steady | closing, or holding |
+| LED2 | steady | holding an object judged **rigid** |
+| LED2 | blinking (2.5 Hz) | holding an object judged **soft** |
+| LED2 | dark | nothing held, closed on nothing, or held without a clear verdict (medium, unknown) |
+| LED2 | fast flicker (10 Hz) | a fault is set (`faults`), whatever the state |
+
 If the first flash misbehaves, confirm the clock tree: with `telemetry off`, `status` every second must show
 `t_ms` advancing 1000 ± 10 (ICLK 200 MHz, PCLKB 50 MHz).
 

@@ -1,0 +1,16 @@
+# 542760 OPEN enabled (not homed)
+# 545308 APPROACH approach
+# 546588 CONTACT contact rise_valid=1 travel_rad=0.1947 d0=0.461 d1=0.815 raw_rad_per_a=1.376 object_rad_per_a=1.018 class=soft abrupt=0
+# 546688 HOLD holding
+# 548928 RELEASE release
+# 550332 OPEN open (position untrusted: home required)
+# 552936 APPROACH approach
+# 553972 CONTACT contact rise_valid=1 travel_rad=0.0566 d0=0.454 d1=0.807 raw_rad_per_a=0.400 object_rad_per_a=0.044 class=rigid abrupt=0
+# 554072 HOLD holding
+# 557512 RELEASE release
+# 558540 OPEN open (position untrusted: home required)
+# 561160 APPROACH approach
+# 562444 CONTACT contact rise_valid=1 travel_rad=0.2171 d0=0.458 d1=0.802 raw_rad_per_a=1.572 object_rad_per_a=1.217 class=soft abrupt=0
+# 562544 HOLD holding
+# 565168 RELEASE release
+# 566576 OPEN open (position untrusted: home required)

@@ -689,6 +689,15 @@ finger angles with the teeth in mesh (none), with a control case half a tooth ou
 drawing, gear friction and tooth quality are unknown; a fit-test piece is printed first. First-run procedure in
 the mechanism's README. 453 checks pass.
 
+*The verdict on the board itself.* LED2 now shows what is being held: steady for rigid, blinking at 2.5 Hz for
+soft, dark for no object or no clear verdict; a fault flickers it at 10 Hz (it used to be steady for a fault).
+`App_VerdictLed`, with the rule tested by itself and through the simulated rigid and soft holds; table in
+`bringup.md`. 464 checks pass. Flashed to the board as the `vise1` image.
+Bench [bench], user at the button: soft, hard, soft object read 1.02, 0.04 and 1.22 rad/A, classed soft, rigid,
+soft, and the user saw LED2 blink, stay lit and blink accordingly
+(`docs/data/2026-11-24-vise/led2-verdict-check-events.txt`). The first soft reading is only 0.02 above the soft
+limit of 1.0: the small margin noted above, seen again.
+
 ## Open items
 
 - [ ] Check the wiring against `hardware.md`: IN2/IN3 or CS2/CS3 are crossed (built with `AG_SENSE_SWAP_VW`).

@@ -211,7 +211,8 @@ void App_Step(void)
 
     /* LED1: steady while closing or gripping (approach, contact, grip, hold), otherwise a heartbeat that is fast
      * when the stage is enabled and slow when it is not. On a bare motor closing and opening look the same, so
-     * this is the only way to tell them apart without a console. LED2: fault. */
+     * this is the only way to tell them apart without a console. LED2: the verdict on the object held, or a
+     * fault (App_VerdictLed). */
     gripper_state_t gstate = Gripper_Status(&g_app.gripper)->state;
     bool gripping = (gstate == GRIPPER_APPROACH) || (gstate == GRIPPER_CONTACT) ||
                     (gstate == GRIPPER_GRIP) || (gstate == GRIPPER_HOLD);
@@ -231,5 +232,29 @@ void App_Step(void)
         g_app.led_state = !g_app.led_state;
         AG_HAL_LedSet(0u, g_app.led_state);
     }
-    AG_HAL_LedSet(1u, Fault_Any());
+    AG_HAL_LedSet(1u, App_VerdictLed(Gripper_Status(&g_app.gripper), Fault_Any(), now_ms));
+}
+
+/* LED2 says what is being held, so the verdict can be read off the board: steady = rigid, blinking (2.5 Hz) =
+ * soft, dark = nothing held, or held without a clear verdict (medium, unknown). A fault flickers it at 10 Hz
+ * whatever else is going on (it used to be steady for a fault, which now means rigid). */
+bool App_VerdictLed(const gripper_status_t *gs, bool fault, uint32_t now_ms)
+{
+    if (fault)
+    {
+        return ((now_ms / 50u) & 1u) == 0u;
+    }
+    if ((gs->state != GRIPPER_HOLD) || gs->no_object)
+    {
+        return false;
+    }
+    if (gs->object_class == AG_OBJECT_RIGID)
+    {
+        return true;
+    }
+    if (gs->object_class == AG_OBJECT_SOFT)
+    {
+        return ((now_ms / 200u) & 1u) == 0u;
+    }
+    return false;
 }
