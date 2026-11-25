@@ -12,6 +12,12 @@ named number at the top); the printable files are in `out/`.
 
     "C:\Program Files\FreeCAD 1.1\bin\freecadcmd.exe" mechanism/finger/build.py
 
+![Isometric view of the assembly: table and wall on the left, finger and its pivot, the two gear stages, the motor on the right](out/view_iso.svg)
+
+The assembly as the script draws it (`out/view_iso.svg`; `out/view_top.svg` is the view from above). From left
+to right: the table with the fixed wall behind it, the finger with its pad, the open-stop post in front of the
+finger's pivot, the compound gear on its axle, and the motor with its pinion.
+
 The script also checks that no two parts overlap at eight finger positions with the teeth in mesh (0 mm3), with a
 control case that must fail (gear half a tooth out of step: 20 mm3).
 

@@ -4,7 +4,8 @@ Run with FreeCAD's command-line interpreter (FreeCAD 1.x):
 
     "C:\\Program Files\\FreeCAD 1.1\\bin\\freecadcmd.exe" mechanism/finger/build.py
 
-Writes to mechanism/finger/out/: one STL per printed part, assembly.step, and top/side drawings (SVG).
+Writes to mechanism/finger/out/: one STL per printed part, assembly.step, top drawings and an isometric drawing
+of the assembly (SVG).
 
 Concept: the motor stands on the base on its own spacer stack (encoder board underneath), a 12-tooth pinion is
 screwed to the rotor, and two spur-gear stages (12:60 and 12:72, module 1) turn a finger about a pivot: 30:1. The
@@ -64,6 +65,9 @@ PHI_CLOSED = -29.0          # arm angle with the pad against the fixed wall: 69 
 
 BASE_T = 5.0
 PRINT_PLAY = 0.5            # axial play of gears on their axles
+
+ISO_AZIMUTH = -135.0        # drawing only: the assembly is turned by this about z before it is tilted (deg)
+ISO_ELEVATION = 35.264      # drawing only: viewpoint above the horizon (deg); 35.264 is the true isometric
 
 # ----------------------------------------------------------------------------------------------- derived
 A1 = MODULE * (Z_PINION + Z_WHEEL) / 2.0 + MESH_PLAY       # motor axis to compound axle
@@ -314,6 +318,47 @@ def svg_view(shapes, direction, path, top=True):
         handle.write('<g stroke="black" stroke-width="0.25" fill="none">\n' + body + "\n</g>\n</svg>\n")
 
 
+def svg_iso(shapes, path, azimuth, elevation):
+    """Hidden-line view from the front, from above and from one side.
+
+    The assembly is turned and then projected from above, so the result has x to the right and the model's z up
+    the page whatever the angles are. Edges become plain polylines: outlines and sharp edges heavy, the lines
+    where two faces meet smoothly light.
+    """
+    import TechDraw
+    comp = Part.makeCompound(shapes).copy()
+    comp.rotate(V(0, 0, 0), V(0, 0, 1), azimuth)
+    comp.rotate(V(0, 0, 0), V(1, 0, 0), -(90.0 - elevation))
+    groups = TechDraw.projectEx(comp, V(0, 0, 1))          # V, V1, VN, VO, VI, then the same five hidden
+    heavy = [groups[0], groups[3]]                         # sharp edges and outlines
+    light = [groups[1], groups[2]]                         # smooth and sewn edges
+
+    def polylines(parts):
+        lines = []
+        for part in parts:
+            for edge in part.Edges:
+                if edge.Length < 1e-4:
+                    continue
+                lines.append([(p.x, -p.y) for p in edge.discretize(Deflection=0.02)])
+        return lines
+
+    def paths(lines):
+        return "\n".join('<path d="M' + " L".join("%.2f %.2f" % xy for xy in line) + '"/>' for line in lines)
+
+    heavy_lines, light_lines = polylines(heavy), polylines(light)
+    xs = [x for line in heavy_lines + light_lines for x, _ in line]
+    ys = [y for line in heavy_lines + light_lines for _, y in line]
+    x0, y0, w, h = min(xs) - 6.0, min(ys) - 6.0, max(xs) - min(xs) + 12.0, max(ys) - min(ys) + 12.0
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="%.2f %.2f %.2f %.2f" width="%d" height="%d">\n'
+                     % (x0, y0, w, h, int(4.0 * w), int(4.0 * h)))
+        handle.write('<rect x="%.2f" y="%.2f" width="%.2f" height="%.2f" fill="white"/>\n' % (x0, y0, w, h))
+        handle.write('<g stroke="#8a8a8a" stroke-width="0.12" fill="none" stroke-linecap="round">\n'
+                     + paths(light_lines) + "\n</g>\n")
+        handle.write('<g stroke="black" stroke-width="0.2" fill="none" stroke-linecap="round" stroke-linejoin="round">\n'
+                     + paths(heavy_lines) + "\n</g>\n</svg>\n")
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     pinion = make_motor_pinion()
@@ -374,6 +419,7 @@ def main():
     fin_open = place_finger(finger, PHI_OPEN)
     fin_closed = place_finger(finger, PHI_CLOSED)
     svg_view([base, motor, pin, comp, fin_open, fin_closed], V(0, 0, 1), os.path.join(OUT, "view_top_swing.svg"))
+    svg_iso(assembly, os.path.join(OUT, "view_iso.svg"), ISO_AZIMUTH, ISO_ELEVATION)
     print("written to " + OUT)
 
 
