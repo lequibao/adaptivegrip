@@ -88,11 +88,36 @@ finger mechanism (see [bringup.md](docs/bringup.md), section 1d).
 
 ## Status
 
-Everything compiles for the host and runs through the simulated gripper cycle. On the FPB-RA6T3 the firmware boots
-and the clock tree, 1 kHz tick, the 20 kHz PWM-triggered ADC/current-loop interrupt and the command console are
-confirmed (2026-11-22). With a SimpleFOCMini v2 and a 2804 gimbal motor the current loop, motor identification
-and synchronous moves work, checked against the motor's quadrature encoder, and a grip cycle detects and stops
-on a hand-held rotor; the loading and compliance steps after contact do not work on this motor yet;
-the shunt/PGA path, the stepper path and everything about gripping (load-angle estimate, contact thresholds,
-compliance) are still **unverified on hardware** — see
-[docs/bringup.md](docs/bringup.md) for the exact procedure and the engineering log for open items.
+State on 2026-11-25. Everything compiles for the host and the 1046 checks pass, including simulated grip cycles.
+
+**Working on hardware** (FPB-RA6T3, SimpleFOCMini v2, 2804 gimbal motor, 15 V, the printed finger of
+`mechanism/finger/`):
+
+- Clock tree, 1 kHz tick, the 20 kHz PWM-triggered ADC and current-loop interrupt (33 µs as a rule, 45 µs at
+  most, of the 50 µs period), console through the debug probe.
+- Current loop, motor identification and synchronous moves, checked against the motor's quadrature encoder. The
+  load-angle estimate agrees with the encoder within about 0.15 rad under load.
+- The grip cycle from the board's button: enable, a learning pass that maps the mechanism's own friction, close,
+  stop on contact, hold, release. A close on nothing ends with "no object detected".
+- The verdict on LED2 (steady = rigid, blinking = soft). With two rigid and two soft blocks, three grips each,
+  the rigid ones read 5.3 to 13.4 rad/A and the soft ones 16.8 to 41.1; the limits are 15 and 16. In the check
+  run after that, seven of eight grips got a verdict and none was wrong.
+
+**Known limits**
+
+- The two classes come close: the highest rigid reading so far is 14.7 rad/A and the lowest labelled soft one
+  16.8; one grip that was not labelled, most likely a soft block, read 16.0. Between the limits LED2 stays dark.
+  One soft block reads lower on every grip that follows directly (41, 25, 17), so the same soft object should
+  not be gripped twice in a row.
+- Only blocks have been tried, and no soak test with objects has been run on the finger.
+- What is measured after contact at standstill (the flux odometer, steps 6 and 7 above) does not work on this
+  motor: its back-EMF is too small. The verdict comes from the load rise during the approach instead, and the
+  grip is not supervised after the stop.
+- Force is not given in newtons.
+
+**Not tried on hardware:** the shunt/PGA current path (the driver board supplies amplified current signals), the
+stepper path, the AS5600 driver.
+
+A printed screw vise was the first mechanism and was dropped on 2026-11-25; see
+[docs/hardware.md](docs/hardware.md). The procedure for the bench is in [docs/bringup.md](docs/bringup.md), the
+dated record and the open items in [docs/engineering-log.md](docs/engineering-log.md).
