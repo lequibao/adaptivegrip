@@ -334,8 +334,10 @@ void Config_LoadDefaults(ag_config_t *cfg, ag_motor_type_t motor_type)
      * stop comes 0.6 rad above it (about the 1.0 rad it was, which stays in force). The gears do not hold the
      * finger with the stage off, so every enable is a new home and a new map. Readings taken this way, first
      * run on the mechanism the same day: block 12.0 to 13.9 rad/A (four grips), sponge 21.3 to 40.2 (seven);
-     * two grips of an object that was not noted read 17 and get no verdict. The learned level runs from -0.05
-     * to 0.33 rad along the travel. */
+     * two grips of an object that was not noted read 17. The learned level runs from -0.05 to 0.33 rad along
+     * the travel. Labelled run with two rigid and two soft blocks, three grips each, the same day: rigid 5.3 to
+     * 13.4, soft 16.8 to 41.1, two of the six soft grips below 19. Largest rigid reading in all runs 14.7. So
+     * the soft limit is 16, and only 15 to 16 is left without a verdict. */
     cfg->grip.friction_map_enabled       = 1.0f;
     cfg->grip.friction_map_auto_learn    = 1.0f;
     cfg->grip.contact_excess_rad         = 0.60f;
@@ -343,7 +345,7 @@ void Config_LoadDefaults(ag_config_t *cfg, ag_motor_type_t motor_type)
     cfg->grip.rise_excess_drop_frac      = 1.0f;
     cfg->grip.rise_excess_lpf_hz         = 50.0f;
     cfg->grip.compliance_rigid_threshold = 15.0f;
-    cfg->grip.compliance_soft_threshold  = 19.0f;
+    cfg->grip.compliance_soft_threshold  = 16.0f;
 #endif
 #ifdef AG_CFG_MECH_CLOSING_DIR
     cfg->mechanics.closing_direction = ((float) (AG_CFG_MECH_CLOSING_DIR) < 0.0f) ? -1.0f : 1.0f;

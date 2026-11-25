@@ -1,0 +1,49 @@
+t_ms,motor,state,finger_cmd_rad,finger_est_rad,vel_rad_s,ia,ib,ic,id,iq,duty,torque_nm,rel_load,contact_conf,contact,object,faults,load_angle,bemf_ratio,bemf_v,obs_lock,vbus,i_target,trusted,enc_rad,enc_vel,delta_true,enc_ok
+# 87984 OPEN enabled (not homed)
+# 89388 APPROACH learning the mechanism (jaws must be empty)
+# 91376 RELEASE mechanism learned: opening
+# 93288 OPEN open (position untrusted: home required)
+# 101532 APPROACH approach
+# 103260 CONTACT contact rise_valid=1 travel_rad=1.1506 d0=0.498 d1=0.761 raw_rad_per_a=10.323 object_rad_per_a=9.986 class=rigid abrupt=0 b0=0.301 b1=0.138
+# 103360 HOLD holding
+# 104820 RELEASE release
+# 106532 OPEN open (position untrusted: home required)
+# 106592 APPROACH approach
+# 108248 CONTACT contact rise_valid=1 travel_rad=1.1873 d0=0.496 d1=0.765 raw_rad_per_a=10.971 object_rad_per_a=10.616 class=rigid abrupt=0 b0=0.297 b1=0.149
+# 108348 HOLD holding
+# 109652 RELEASE release
+# 111364 OPEN open (position untrusted: home required)
+# 113712 APPROACH approach
+# 115064 CONTACT contact rise_valid=1 travel_rad=1.7821 d0=0.384 d1=0.782 raw_rad_per_a=17.822 object_rad_per_a=17.253 class=soft abrupt=0 b0=0.179 b1=0.175
+# 115164 HOLD holding
+# 116244 RELEASE release
+# 117516 OPEN open (position untrusted: home required)
+# 117868 APPROACH approach
+# 119268 CONTACT contact rise_valid=1 travel_rad=2.1723 d0=0.377 d1=0.720 raw_rad_per_a=19.827 object_rad_per_a=19.380 class=soft abrupt=0 b0=0.190 b1=0.116
+# 119368 HOLD holding
+# 120000 RELEASE release
+# 121316 OPEN open (position untrusted: home required)
+# 122684 APPROACH approach
+# 124192 CONTACT contact rise_valid=1 travel_rad=4.5590 d0=0.581 d1=0.738 raw_rad_per_a=46.925 object_rad_per_a=46.694 class=soft abrupt=0 b0=0.338 b1=0.133
+# 124292 HOLD holding
+# 124952 RELEASE release
+# 126380 OPEN open (position untrusted: home required)
+# 126692 APPROACH approach
+# 128248 CONTACT contact rise_valid=1 travel_rad=2.7750 d0=0.424 d1=0.767 raw_rad_per_a=27.667 object_rad_per_a=27.178 class=soft abrupt=0 b0=0.215 b1=0.162
+# 128348 HOLD holding
+# 129868 RELEASE release
+# 131340 OPEN open (position untrusted: home required)
+# 133040 APPROACH approach
+# 134496 CONTACT contact rise_valid=1 travel_rad=1.6017 d0=0.300 d1=0.806 raw_rad_per_a=16.748 object_rad_per_a=15.994 class=medium abrupt=0 b0=0.088 b1=0.196
+# 134596 HOLD holding
+# 136104 RELEASE release
+# 137516 OPEN open (position untrusted: home required)
+# 138304 APPROACH approach
+# 139628 CONTACT contact rise_valid=1 travel_rad=1.2450 d0=0.362 d1=0.883 raw_rad_per_a=10.969 object_rad_per_a=10.313 class=rigid abrupt=0 b0=0.201 b1=0.243
+# 139728 HOLD holding
+# 141524 RELEASE release
+# 142836 OPEN open (position untrusted: home required)
+# 143092 APPROACH approach
+# 145080 HOLD closed: no object detected
+# 147240 RELEASE release
+# 149152 OPEN open (position untrusted: home required)

@@ -88,8 +88,9 @@ approach is the bare-rotor one, 0.3 A and 20 rad/s, with no separate release cur
 - The friction map is on. The first close after every enable is a learning pass with the table empty; contact
   and object are then judged on the load angle above the learned level (stop 0.6 rad above it, measurement from
   0.15 rad above it on a 3 ms average). Procedure and console settings: `docs/bringup.md`, section 1d.
-- Class limits 15 and 19 rad/A: a solid block reads 12 to 14 (the printed mechanism gives about 2 mm at the pad
-  by itself), a sponge 21 to 40. LED2 steady = rigid, blinking = soft, dark = no verdict.
+- Class limits 15 and 16 rad/A: a rigid block reads 12 to 14 as a rule (the printed mechanism gives about 2 mm
+  at the pad by itself), at most 14.7 so far; a soft block reads 17 to 41. LED2 steady = rigid, blinking = soft,
+  dark = no verdict (15 to 16).
 
 The image is built in `build/ra6t3_finger`:
 
@@ -113,7 +114,7 @@ need other class limits (`rigid_thr`, `soft_thr`).
 4. **Empty close.** S1 with nothing on the table: it stops short of the wall with `closed: no object detected`,
    S1 again opens.
 5. **Objects.** Set the object flat against the wall and press S1. LED2 steady = rigid, blinking = soft; the
-   live display (`python tools/live_display.py --rigid-limit 15 --soft-limit 19`) shows the reading.
+   live display (`python tools/live_display.py --rigid-limit 15 --soft-limit 16`) shows the reading.
    `python tools/contact_dump.py build/ra6t3_finger` reads back the 100 ms around the first four stops.
 
 If the mechanism is new or was reassembled, check its friction first, finger near the middle of its swing:

@@ -975,8 +975,8 @@ at most, of a 50 us period, no overrun. That is 10 % of margin at -O2.
 
 The board restarted once during this session, 53 minutes after the flash, while it stood open and idle at
 0.1 A (the log goes from t = 3179 s to t = 0 with no fault line). The firmware has no watchdog and no software
-reset, so this was the reset pin or the supply; not explained. After it the first close was a learning pass
-again, as it should be.
+reset, so this was the reset pin or the supply. (Explained the same day: the user had pressed the reset
+button.) After it the first close was a learning pass again, as it should be.
 
 **The vise is dropped** (the user's decision). The finger is the project's only mechanism. Removed: the
 `vise1` build preset, the `vise` console command with `Config_SetScrewJaw`, `jaw_m_per_rad`, `jaw_mm=` in
@@ -997,6 +997,55 @@ object the grip without a verdict held was not noted. The rigid reading is the h
 verdict and lies 0.3 under the limit, so the block's readings now span 6.4 to 14.7: the limit of 15 has almost
 no margin on that side. Left as it is, because the three readings without a verdict so far (16.2, 17.1, 17.5)
 sit directly above it and a dark LED is better than a wrong one.
+
+**Labelled run with four objects [bench]** (`docs/data/2026-11-25/finger-labelled-4obj-events.txt`). Two rigid
+and two soft blocks of the user's, three grips each in that order, then a close on nothing; same enable and
+same map as the check above (no learning pass in between), limits 15 / 19.
+
+| Object | Readings, rad/A | Verdict given | Stopped at, rad |
+|---|---|---|---|
+| rigid 1 | 5.3, 12.9, 12.2 | rigid, rigid, rigid | 27.1, 27.3, 27.3 |
+| rigid 2 | 12.9, 13.2, 13.4 | rigid, rigid, rigid | 22.6, 22.6, 22.5 |
+| soft 1 | 25.1, 18.0, 25.6 | soft, none, soft | 22.5, 23.5, 22.5 |
+| soft 2 | 41.1, 25.2, 16.8 | soft, soft, none | 24.5, 25.1, 25.2 |
+
+No wrong verdict; two of the six soft grips got none. So the readings between 16 and 18 are soft objects
+reading low, not rigid ones reading high, and the earlier unlabelled 16.2, 17.1 and 17.5 were most likely the
+sponge. Why a soft block sometimes reads 17 where it otherwise reads 25 is not known (the contact trace only
+keeps the first four stops after a reset, and those were used up); the low grip of soft 1 stopped 1 rad further
+in than its other two, so placement is a candidate. All rigid readings with the map so far, 13 grips: 5.3 to
+14.7. All soft readings of labelled grips: 16.8 to 41.1.
+
+Soft limit moved from 19 to 16 in the `finger30` preset; the rigid limit stays at 15. With that every grip of
+this run and of the check above gets the right verdict, and only 15 to 16 is left dark. A rigid block would
+have to read above 16 (1.3 more than it ever has) to be called soft, and a soft one below 15 to be called
+rigid. The margins against a dark LED are small: 0.3 on the rigid side, 0.2 on the soft side if the 16.2 was
+the sponge. 1046 checks pass; image flashed with the board open at the post, comes up disabled with limits
+15 / 16.
+
+**Check with the soft limit of 16 [bench]** (`docs/data/2026-11-25/finger-limit16-check-events.txt`, traces of
+the first four stops in `finger_lim16_ct_*.csv`). Enable, learning pass, eight grips in an order that was not
+noted, a close on nothing; the user reports LED2 matched.
+
+| Grip | Reading, rad/A | Verdict | Stopped at, rad |
+|---|---|---|---|
+| 1, 2 | 10.0, 10.6 | rigid | 28.7, 28.7 |
+| 3, 4 | 17.3, 19.4 | soft | 21.2, 22.1 |
+| 5, 6 | 46.7, 27.2 | soft | 24.4, 25.3 |
+| 7 | 15.994 | none | 23.3 |
+| 8 | 10.3 | rigid | 20.7 |
+
+Grip 7 missed the soft limit by 0.006 and left LED2 dark according to the log; it stopped where soft 1 stopped
+on its low grip in the labelled run (23.5 rad), so it was most likely that block. Lowest soft reading is
+therefore 16.0 against a highest rigid one of 14.7: the two classes are 1.3 rad/A apart at their closest and
+the band without a verdict lies exactly there. Limits left at 15 / 16; moving them by half a unit after every
+run would be fitting to the last run.
+
+Grips 5 and 6 stopped where soft 2 did in the labelled run (24.4, then 25.1 to 25.3 rad) and repeat its
+pattern: 46.7 then 27.2 here, 41.1 then 25.2 then 16.8 there, grips 4 s apart. So that block reads lower on
+every grip that follows directly, and stops further in each time: it has not sprung back yet. Not tested with
+a longer pause. The traces of grips 3 and 4 show nothing beyond that: the estimate ripples by about 0.15 rad
+with the gear teeth on a rise of 0.45 rad, which by itself moves the start and the end of the window.
 
 ## Open items
 
@@ -1027,15 +1076,19 @@ sit directly above it and a dark LED is better than a wrong one.
       stop level with the map were all still open on it).
 - [x] Finger mechanism: runs with its own preset and the friction map; block and sponge told apart on LED2
       (2026-11-25).
-- [ ] Finger: a labelled run in a fixed order (the readings of 2026-11-25 are grouped by verdict only), a soak
-      test with contacts, and other objects than a block and a sponge.
+- [x] Finger: labelled run in a fixed order done with two rigid and two soft blocks (2026-11-25). A soak test
+      was judged not needed for the demo by the user; the demo uses these four objects only.
 - [ ] Interrupt time reaches 45 of 50 us on the finger image (`isr`). Find what the longest pass does before
       anything is added to the fast loop.
-- [ ] One unexplained restart of the board while idle (2026-11-25, 53 minutes after a flash). If it happens
-      again, read the reset flags (RSTSR0/1/2) before anything else.
+- [x] The restart of the board while idle (2026-11-25, 53 minutes after a flash) was the user pressing the
+      reset button; nothing to find.
 - [x] The finger image built after the vise was removed is flashed and checked on the bench (2026-11-25).
-- [ ] Finger class limits: a rigid reading of 14.7 against the limit of 15, and three readings of 16 to 17.5
-      whose object is not known. The labelled run in a fixed order decides where the limits belong.
+- [x] Finger class limits placed from the labelled run: 15 and 16 (2026-11-25).
+- [x] Image with the soft limit of 16 run on the bench (2026-11-25): seven of eight grips with a verdict, none
+      wrong.
+- [ ] Finger: soft readings fall to 16.0 while rigid ones reach 14.7. One soft block reads lower on each grip
+      that follows directly (47, 27, 17); test with a pause between grips. For the demo: do not grip the same
+      soft block twice in a row.
 - [ ] Repeat the temperature measurement with the motor in its printed mount (`tools/thermal_hold.py`): free
       air gave +13 to +18 K after nine minutes at 0.5 A.
 - [ ] Long-hold current reduction: seen in simulation only.

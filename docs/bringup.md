@@ -192,7 +192,7 @@ that slides or tips before it is pinned adds to it. A sponge needs a few seconds
 | `set exc_start <rad>` | the rise measurement starts at this excess (0.15) |
 | `set exc_lpf <Hz>` | cutoff of the average that excess is judged on (finger: 50, about 3 ms) |
 | `set exc_drop <0.1..1>` | a started measurement is dropped when the average falls this fraction of `exc_start` below the start (finger: 1 = only back on the learned level) |
-| `set rigid_thr`, `set soft_thr` | class limits in motor rad per amp (finger: 15 and 19; block 12 to 14, sponge 21 to 40 on 2026-11-25) |
+| `set rigid_thr`, `set soft_thr` | class limits in motor rad per amp (finger: 15 and 16; rigid blocks 5 to 15, soft blocks 17 to 41 on 2026-11-25) |
 | `set session_home 0\|1` | for a mechanism that holds its position with the stage off: keep the first enable's position as home across later enables (off for the finger) |
 | `jog <rad>` | move home by this much at the motor (positive = closing), only while open |
 
