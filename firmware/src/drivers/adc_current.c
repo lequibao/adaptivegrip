@@ -9,43 +9,16 @@ void AdcCurrent_Init(adc_current_t *ac, const ag_config_t *cfg, float loop_dt, f
     ac->cfg = cfg;
     CurrentSense_Init(&ac->cs, &cfg->current_sense, loop_dt);
 
-    /* Physical polarity per topology. Low-side shunts read negative for current flowing into the motor. */
-    switch (cfg->current_sense.topology)
-    {
-        case AG_SENSE_LOW_SIDE_PER_LEG:
-            if (cfg->motor_type == AG_MOTOR_TYPE_BLDC)
-            {
-                /* A bare low-side shunt reads -I. A driver-integrated amplifier has its own sign convention:
-                 * AG_CFG_SENSE_POLARITY (+1 / -1) selects it at build time. */
+    /* Sign of the three current signals. A bare low-side shunt reads -I; an amplifier inside the driver has its
+     * own convention: AG_CFG_SENSE_POLARITY (+1 / -1) selects it at build time. */
 #ifdef AG_CFG_SENSE_POLARITY
-                const float polarity = (AG_CFG_SENSE_POLARITY);
+    const float polarity = (AG_CFG_SENSE_POLARITY);
 #else
-                const float polarity = -1.0f;
+    const float polarity = -1.0f;
 #endif
-                for (uint8_t ch = 0; ch < 3u; ch++)
-                {
-                    CurrentSense_SetPolarity(&ac->cs, ch, polarity);
-                }
-            }
-            else if (cfg->current_sense.channel_count >= 4u)
-            {
-                /* H-bridge A: ch0 = leg1 (reads -I_A), ch1 = leg2 (reads +I_A); same for B on ch2/ch3. */
-                CurrentSense_SetPolarity(&ac->cs, 0u, -1.0f);
-                CurrentSense_SetPolarity(&ac->cs, 1u, 1.0f);
-                CurrentSense_SetPolarity(&ac->cs, 2u, -1.0f);
-                CurrentSense_SetPolarity(&ac->cs, 3u, 1.0f);
-            }
-            else
-            {
-                /* One low-side shunt per bridge (leg 1 of A on ch0, leg 1 of B on ch1): both read -I. */
-                CurrentSense_SetPolarity(&ac->cs, 0u, -1.0f);
-                CurrentSense_SetPolarity(&ac->cs, 1u, -1.0f);
-            }
-            break;
-        case AG_SENSE_INLINE_BIDIRECTIONAL:
-        case AG_SENSE_BRIDGE_RETURN_UNSIGNED:
-        default:
-            break;
+    for (uint8_t ch = 0; ch < 3u; ch++)
+    {
+        CurrentSense_SetPolarity(&ac->cs, ch, polarity);
     }
 
     for (uint8_t ch = 0; ch < AG_HAL_MAX_SENSE_CHANNELS; ch++)
@@ -67,7 +40,7 @@ void AdcCurrent_Init(adc_current_t *ac, const ag_config_t *cfg, float loop_dt, f
     ac->discarded_leg = 3u;
 }
 
-static void AdcCurrent_Bldc(adc_current_t *ac, const power_stage_t *ps, uint8_t count)
+static void AdcCurrent_Phases(adc_current_t *ac, const power_stage_t *ps, uint8_t count)
 {
     float ia = ac->amps[0];
     float ib = ac->amps[1];
@@ -107,37 +80,6 @@ static void AdcCurrent_Bldc(adc_current_t *ac, const power_stage_t *ps, uint8_t 
     ac->phase.c = ic;
 }
 
-static void AdcCurrent_Stepper(adc_current_t *ac, const power_stage_t *ps, uint8_t count)
-{
-    switch (ac->cfg->current_sense.topology)
-    {
-        case AG_SENSE_LOW_SIDE_PER_LEG:
-            if (count >= 4u)
-            {
-                ac->phase.a = 0.5f * (ac->amps[0] + ac->amps[1]);
-                ac->phase.b = 0.5f * (ac->amps[2] + ac->amps[3]);
-            }
-            else
-            {
-                ac->phase.a = ac->amps[0];
-                ac->phase.b = ac->amps[1];
-            }
-            break;
-
-        case AG_SENSE_BRIDGE_RETURN_UNSIGNED:
-            ac->phase.a = AG_Abs(ac->amps[0]) * ps->phase_sign[0];
-            ac->phase.b = AG_Abs(ac->amps[1]) * ps->phase_sign[1];
-            break;
-
-        case AG_SENSE_INLINE_BIDIRECTIONAL:
-        default:
-            ac->phase.a = ac->amps[0];
-            ac->phase.b = ac->amps[1];
-            break;
-    }
-    ac->phase.c = 0.0f;
-}
-
 void AdcCurrent_Process(adc_current_t *ac, const ag_hal_adc_frame_t *frame, const power_stage_t *ps)
 {
     uint8_t count = frame->channel_count;
@@ -147,14 +89,7 @@ void AdcCurrent_Process(adc_current_t *ac, const ag_hal_adc_frame_t *frame, cons
     }
     CurrentSense_Convert(&ac->cs, frame->raw, count, ac->amps);
 
-    if (ac->cfg->motor_type == AG_MOTOR_TYPE_BLDC)
-    {
-        AdcCurrent_Bldc(ac, ps, count);
-    }
-    else
-    {
-        AdcCurrent_Stepper(ac, ps, count);
-    }
+    AdcCurrent_Phases(ac, ps, count);
 
     float check[3] = { ac->phase.a, ac->phase.b, ac->phase.c };
     uint8_t need = (ac->cfg->current_sense.overcurrent_samples == 0u) ? 1u : ac->cfg->current_sense.overcurrent_samples;

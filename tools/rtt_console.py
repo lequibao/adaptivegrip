@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Console for the AdaptiveGrip firmware through the board's own J-Link (RTT), no USB-UART adapter needed.
+"""Console for the AdaptiveGrip firmware through the board's own J-Link (RTT).
 
-The firmware mirrors its UART console (CSV telemetry + commands) on RTT channel 0. This script starts
+The firmware's console (CSV telemetry + commands) is RTT channel 0. This script starts
 J-Link Commander attached to the running target (no reset, no halt), connects to its RTT telnet port and
 relays text both ways.
 

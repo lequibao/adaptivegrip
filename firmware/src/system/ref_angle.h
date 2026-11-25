@@ -2,8 +2,8 @@
  * @file ref_angle.h
  * @brief Reference rotor angle from an optional shaft encoder: ground truth for validation, never for control.
  *
- * The gripper is sensorless by design. When a shaft encoder happens to be fitted (the 2804 gimbal motor carries an
- * AS5600), this module turns its readings into the quantities the estimators claim to know, so they can be
+ * The gripper is sensorless by design. When a shaft encoder happens to be fitted (the 2804 gimbal motor on the
+ * bench carries a quadrature encoder), this module turns its readings into the quantities the estimators claim to know, so they can be
  * compared in the telemetry:
  *   - enc_rad:    shaft angle, unwrapped, relative to the first reading (mechanical rad, encoder's own direction)
  *   - enc_vel:    shaft speed (mechanical rad/s, low-pass filtered)

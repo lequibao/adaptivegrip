@@ -36,6 +36,7 @@ int main(int argc, char **argv)
     float kt = (argc > 2) ? (float) atof(argv[2]) : 0.165f;
 
     App_Init();
+    Sim_ReferenceMotor(&g_app.cfg);      /* the simulation's 50-pole-pair reference motor */
     g_app.cfg.motor.kt_nm_per_a = kt;
     g_app.cfg.motor.params_verified = true;
     g_app.cfg.motor.flux_linkage_wb = 0.0f;
@@ -51,7 +52,7 @@ int main(int argc, char **argv)
     Fault_Init();
 
     sim_params_t p;
-    Sim_DefaultParams(&p, &g_app.cfg);
+    Sim_ReferenceParams(&p, &g_app.cfg);
     p.object_present = true;
     p.object_angle   = 0.8f;
     p.object_k       = k;
@@ -60,7 +61,7 @@ int main(int argc, char **argv)
     Sim_Init(&s_sim, &g_app.cfg, &p);
     HostHal_AttachSim(&s_sim);
 
-    fprintf(stderr, "sim: motor=%s object_k=%.2f Nm/rad kt=%.3f\n", Config_MotorTypeName(g_app.cfg.motor_type), (double) k, (double) kt);
+    fprintf(stderr, "sim: reference motor, object_k=%.2f Nm/rad kt=%.3f\n", (double) k, (double) kt);
 
     Command_Execute(&g_app.command, "enable");   Pump(1200);
     Command_Execute(&g_app.command, "home");     Pump(3000);

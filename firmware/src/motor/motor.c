@@ -39,15 +39,8 @@ static float Motor_ClampCurrent(const motor_t *m, float a)
 
 static void Motor_ApplyVoltage(motor_t *m, ag_vec2_t v_ab, float vbus)
 {
-    if (m->cfg->motor_type == AG_MOTOR_TYPE_BLDC)
-    {
-        ag_phase_currents_t v = AG_InvClarke(v_ab);
-        PowerStage_ApplyThreePhase(&m->ps, v.a, v.b, v.c, vbus);
-    }
-    else
-    {
-        PowerStage_ApplyHBridge(&m->ps, v_ab.x, v_ab.y, vbus);
-    }
+    ag_phase_currents_t v = AG_InvClarke(v_ab);
+    PowerStage_ApplyThreePhase(&m->ps, v.a, v.b, v.c, vbus);
 }
 
 static void Motor_PublishState(motor_t *m, float theta_used, float omega_used, bool closed)
@@ -70,7 +63,7 @@ static void Motor_PublishState(motor_t *m, float theta_used, float omega_used, b
     s->load              = *MotorLoad_Get(&m->load);
 
     float dmax = 0.0f;
-    for (uint8_t i = 0; i < m->ps.duty_count; i++)
+    for (uint8_t i = 0; i < 3u; i++)
     {
         dmax = AG_Max(dmax, m->ps.duty[i]);
     }
@@ -253,8 +246,7 @@ void Motor_SetMechAngle(motor_t *m, float mech_angle)
 
 void Motor_SetClosedLoopAllowed(motor_t *m, bool allow)
 {
-    m->closed_loop_allowed = allow && (m->cfg->motor_type == AG_MOTOR_TYPE_BLDC) &&
-                             (m->cfg->feedback_mode == AG_FEEDBACK_SENSORLESS) && m->obs.enabled;
+    m->closed_loop_allowed = allow && (m->cfg->feedback_mode == AG_FEEDBACK_SENSORLESS) && m->obs.enabled;
     if (!m->closed_loop_allowed && m->in_closed_loop)
     {
         Motor_HandBackToSync(m);

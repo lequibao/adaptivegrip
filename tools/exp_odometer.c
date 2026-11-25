@@ -57,7 +57,8 @@ static void Measure(const char *label, uint32_t motion_ms, uint32_t bias_ms)
 int main(int argc, char **argv)
 {
     float k = (argc > 1) ? (float) atof(argv[1]) : 0.3f;
-    Config_LoadDefaults(&s_cfg, AG_MOTOR_TYPE_STEPPER_BIPOLAR);
+    Config_LoadDefaults(&s_cfg);
+    Sim_ReferenceMotor(&s_cfg);
     s_cfg.motor.kt_nm_per_a = 0.165f;
     s_cfg.motor.params_verified = true;
     s_cfg.motor.flux_linkage_wb = 0.0f;
@@ -66,7 +67,7 @@ int main(int argc, char **argv)
     Config_Derive(&s_cfg);
 
     sim_params_t p;
-    Sim_DefaultParams(&p, &s_cfg);
+    Sim_ReferenceParams(&p, &s_cfg);
     p.object_present = true;
     p.object_angle   = 0.6f;
     p.object_k       = k;
@@ -78,7 +79,6 @@ int main(int argc, char **argv)
 
     ag_hal_init_t hal;
     memset(&hal, 0, sizeof(hal));
-    hal.topology = AG_HAL_PWM_DUAL_HBRIDGE;
     hal.pwm_frequency_hz = s_cfg.rates.pwm_frequency_hz;
     hal.current_loop_divider = 1u;
     hal.sense_channel_count = s_cfg.current_sense.channel_count;

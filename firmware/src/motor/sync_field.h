@@ -1,6 +1,6 @@
 /**
  * @file sync_field.h
- * @brief Synchronous field reference generator: the open-loop (I/f, "stepper mode") angle and current references
+ * @brief Synchronous field reference generator: the open-loop (I/f) angle and current references
  *        used by both motor types for align, approach, homing, grip hold and the compliance probe.
  *
  * Split between two rates:

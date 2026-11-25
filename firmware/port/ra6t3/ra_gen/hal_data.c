@@ -9,15 +9,9 @@ static const gpt_extended_pwm_cfg_t g_gpt_u_pwm_extend =
     .trough_ipl             = (BSP_IRQ_DISABLED),
     .trough_irq             = FSP_INVALID_VECTOR,
     .poeg_link              = GPT_POEG_LINK_POEG0,
-#if AG_DEFAULT_MOTOR_TYPE == 1
     .output_disable         = (gpt_output_disable_t) (GPT_OUTPUT_DISABLE_DEAD_TIME_ERROR | GPT_OUTPUT_DISABLE_GTIOCA_GTIOCB_HIGH),
     .dead_time_count_up     = AG_DEAD_TIME_COUNTS,
     .dead_time_count_down   = AG_DEAD_TIME_COUNTS,
-#else
-    .output_disable         = GPT_OUTPUT_DISABLE_NONE,   /* independent half-bridge inputs: both high is legal */
-    .dead_time_count_up     = 0,
-    .dead_time_count_down   = 0,
-#endif
     .adc_trigger            = GPT_ADC_TRIGGER_UP_COUNT_START_ADC_A,
     .adc_a_compare_match    = 4,
     .adc_b_compare_match    = 0,
@@ -33,15 +27,9 @@ static const gpt_extended_pwm_cfg_t g_gpt_vw_pwm_extend =
     .trough_ipl             = (BSP_IRQ_DISABLED),
     .trough_irq             = FSP_INVALID_VECTOR,
     .poeg_link              = GPT_POEG_LINK_POEG0,
-#if AG_DEFAULT_MOTOR_TYPE == 1
     .output_disable         = (gpt_output_disable_t) (GPT_OUTPUT_DISABLE_DEAD_TIME_ERROR | GPT_OUTPUT_DISABLE_GTIOCA_GTIOCB_HIGH),
     .dead_time_count_up     = AG_DEAD_TIME_COUNTS,
     .dead_time_count_down   = AG_DEAD_TIME_COUNTS,
-#else
-    .output_disable         = GPT_OUTPUT_DISABLE_NONE,
-    .dead_time_count_up     = 0,
-    .dead_time_count_down   = 0,
-#endif
     .adc_trigger            = GPT_ADC_TRIGGER_NONE,
     .adc_a_compare_match    = 0,
     .adc_b_compare_match    = 0,
@@ -184,45 +172,6 @@ const poeg_cfg_t g_poeg0_cfg =
     .ipl          = (BSP_IRQ_DISABLED),
 };
 const poeg_instance_t g_poeg0 = { .p_ctrl = &g_poeg0_ctrl, .p_cfg = &g_poeg0_cfg, .p_api = &g_poeg_on_poeg };
-
-/* ------------------------------------------------------------------------------------------------ SCI0 UART */
-
-baud_setting_t g_uart0_baud_setting;   /* filled at run time by R_SCI_UART_BaudCalculate() */
-
-static const sci_uart_extended_cfg_t g_uart0_cfg_extend =
-{
-    .clock            = SCI_UART_CLOCK_INT,
-    .rx_edge_start    = SCI_UART_START_BIT_FALLING_EDGE,
-    .noise_cancel     = SCI_UART_NOISE_CANCELLATION_DISABLE,
-    .rx_fifo_trigger  = SCI_UART_RX_FIFO_TRIGGER_MAX,
-    .p_baud_setting   = &g_uart0_baud_setting,
-    .flow_control     = SCI_UART_FLOW_CONTROL_RTS,
-    .flow_control_pin = (bsp_io_port_pin_t) UINT16_MAX,
-    .rs485_setting    = { .enable = SCI_UART_RS485_DISABLE, .polarity = SCI_UART_RS485_DE_POLARITY_HIGH, .de_control_pin = (bsp_io_port_pin_t) UINT16_MAX },
-};
-
-sci_uart_instance_ctrl_t g_uart0_ctrl;
-const uart_cfg_t g_uart0_cfg =
-{
-    .channel       = 0,
-    .data_bits     = UART_DATA_BITS_8,
-    .parity        = UART_PARITY_OFF,
-    .stop_bits     = UART_STOP_BITS_1,
-    .p_callback    = uart0_callback,
-    .p_context     = NULL,
-    .p_extend      = &g_uart0_cfg_extend,
-    .p_transfer_tx = NULL,
-    .p_transfer_rx = NULL,
-    .rxi_ipl       = (10),
-    .txi_ipl       = (10),
-    .tei_ipl       = (10),
-    .eri_ipl       = (10),
-    .rxi_irq       = VECTOR_NUMBER_SCI0_RXI,
-    .txi_irq       = VECTOR_NUMBER_SCI0_TXI,
-    .tei_irq       = VECTOR_NUMBER_SCI0_TEI,
-    .eri_irq       = VECTOR_NUMBER_SCI0_ERI,
-};
-const uart_instance_t g_uart0 = { .p_ctrl = &g_uart0_ctrl, .p_cfg = &g_uart0_cfg, .p_api = &g_uart_on_sci };
 
 /* ------------------------------------------------------------------------------------------------ AGT0 tick */
 

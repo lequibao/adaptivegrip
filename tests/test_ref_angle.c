@@ -18,7 +18,7 @@ static void TickIsr(void *ctx) { (void) ctx; Motor_Tick(&s_motor); }
 
 static void Setup(void)
 {
-    Config_LoadDefaults(&s_cfg, AG_MOTOR_TYPE_BLDC);
+    Config_LoadDefaults(&s_cfg);
     s_cfg.motor.kt_nm_per_a = 0.105f;
     s_cfg.motor.params_verified = true;
     s_cfg.motor.flux_linkage_wb = 0.0f;
@@ -38,7 +38,6 @@ static void Setup(void)
 
     ag_hal_init_t hal;
     memset(&hal, 0, sizeof(hal));
-    hal.topology = AG_HAL_PWM_THREE_PHASE;
     hal.pwm_frequency_hz = s_cfg.rates.pwm_frequency_hz;
     hal.current_loop_divider = 1u;
     hal.sense_channel_count = s_cfg.current_sense.channel_count;

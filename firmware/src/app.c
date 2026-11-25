@@ -32,7 +32,7 @@ void App_Init(void)
 {
     memset(&g_app, 0, sizeof(g_app));
 
-    Config_LoadDefaults(&g_app.cfg, (ag_motor_type_t) AG_DEFAULT_MOTOR_TYPE);
+    Config_LoadDefaults(&g_app.cfg);
     uint32_t unknowns = 0u;
     uint32_t cfg_faults = Config_Validate(&g_app.cfg, &unknowns);
 
@@ -50,8 +50,6 @@ void App_Init(void)
 
     ag_hal_init_t hal;
     memset(&hal, 0, sizeof(hal));
-    hal.topology             = (g_app.cfg.motor_type == AG_MOTOR_TYPE_BLDC) ? AG_HAL_PWM_THREE_PHASE : AG_HAL_PWM_DUAL_HBRIDGE;
-    hal.sample_point         = (g_app.cfg.current_sense.topology == AG_SENSE_BRIDGE_RETURN_UNSIGNED) ? AG_HAL_SAMPLE_QUARTER : AG_HAL_SAMPLE_TROUGH;
     hal.pwm_frequency_hz     = g_app.cfg.rates.pwm_frequency_hz;
     hal.dead_time_ns         = g_app.cfg.rates.dead_time_ns;
     hal.current_loop_divider = g_app.cfg.rates.current_loop_divider;

@@ -1,4 +1,5 @@
 #include "ag_test.h"
+#include "sim_motor.h"
 #include "gripper/contact_detection.h"
 
 static void Contact_FeedN(contact_detector_t *cd, motor_state_t *ms, int n, bool *result)
@@ -13,7 +14,8 @@ void Test_Contact(void)
 {
     TEST_SUITE("contact_detection");
     ag_config_t cfg;
-    Config_LoadDefaults(&cfg, AG_MOTOR_TYPE_STEPPER_BIPOLAR);
+    Config_LoadDefaults(&cfg);
+    Sim_ReferenceMotor(&cfg);
     cfg.contact.minimum_close_time_ms = 100.0f;
     cfg.contact.contact_debounce_ms   = 20.0f;
     cfg.contact.confidence_threshold  = 0.7f;

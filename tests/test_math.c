@@ -54,15 +54,6 @@ void Test_Math(void)
     CHECK_NEAR(sqrtf(lim.x * lim.x + lim.y * lim.y), vmax, 1e-4);
     CHECK_NEAR(lim.x, 5.0f, 1e-5);
 
-    /* H-bridge duties */
-    float d1, d2;
-    AG_HBridgeDuties(6.0f, 12.0f, 0.05f, 0.95f, &d1, &d2);
-    CHECK_NEAR(d1, 0.75f, 1e-6);
-    CHECK_NEAR(d2, 0.25f, 1e-6);
-    AG_HBridgeDuties(-30.0f, 12.0f, 0.05f, 0.95f, &d1, &d2);
-    CHECK_NEAR(d1, 0.05f, 1e-6);
-    CHECK_NEAR(d2, 0.95f, 1e-6);
-
     /* PI anti-windup: saturated output must not grow the integrator */
     ag_pi_t pi;
     AG_PI_Init(&pi, 1.0f, 100.0f, -1.0f, 1.0f, 1e-3f);

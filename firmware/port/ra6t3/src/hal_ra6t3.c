@@ -4,19 +4,17 @@
  *
  * Resources
  * ---------
- *  PWM      GPT1 (U / stepper bridge A: GTIOC1A/1B), GPT2 (V / bridge B), GPT4 (W, BLDC) in symmetric triangle
- *           mode at AG_PWM_FREQUENCY_HZ; BLDC uses r_gpt_three_phase with hardware dead time, the stepper drives
- *           the four half-bridge inputs with independent duties and no dead time (the driver IC adds it).
- *           Both timers of the stepper are started together through the GTSTR register.
- *  ADC      ADC0 single scan of AN000..AN002 (shunts, sample-and-hold), AN004 (Vbus), AN005 (aux), triggered by
- *           GPT1's A/D start request A just after the carrier trough, routed through the ELC (GPT1_AD_TRIG_A ->
- *           ADC0); the scan-end interrupt runs the current loop.
- *           The three shunt inputs go through the internal PGA in pseudo-differential mode (gain 2.333, offset
- *           AVCC/2) so the 100 mOhm shunts need no external amplifier.
+ *  PWM      GPT1 (U), GPT2 (V), GPT4 (W) in symmetric triangle mode at AG_PWM_FREQUENCY_HZ through
+ *           r_gpt_three_phase. Only the three high-side signals leave the MCU: the driver takes one PWM input
+ *           per phase and adds its own dead time (DRV8316 in 3x mode).
+ *  ADC      ADC0 single scan of AN000..AN002 (the driver's current-sense outputs, sample-and-hold), AN004
+ *           (Vbus), AN005 (aux), triggered by GPT1's A/D start request A just after the carrier trough, routed
+ *           through the ELC (GPT1_AD_TRIG_A -> ADC0); the scan-end interrupt runs the current loop. The
+ *           internal PGA stays off (r_adc leaves it off at open).
  *  POEG0    GTETRGA (driver nFAULT) and software disable: all GTIOC outputs forced low.
  *  AGT0     1 kHz tick for the motion loop and the gripper state machine.
- *  SCI0     115200 8N1 telemetry/command UART on Arduino D0/D1 (the on-board debugger has no VCOM).
- *  RTT      the same console through the debug probe (rtt_console.c): output is mirrored, input is merged.
+ *  RTT      telemetry and command console through the debug probe (rtt_console.c). The on-board debugger has
+ *           no virtual COM port.
  *  DAC0/1   debug outputs. LED1 heartbeat, LED2 fault, SW1 button.
  *  DWT      cycle counter as the microsecond time base.
  */
@@ -25,10 +23,7 @@
 #include "hal/ag_hal.h"
 #include "app.h"
 #include "rtt_console.h"
-#include "as5600.h"
 #include "encoder_quad.h"
-
-#define UART_RING 2048u
 
 static ag_hal_init_t s_init;
 static volatile bool s_outputs_enabled;
@@ -73,17 +68,7 @@ static uint32_t    s_trace_since_enable;          /* the trigger ignores the dri
 ag_trace_sample_t  g_trace[AG_TRACE_LEN];
 extern uint32_t __StackLimit;
 
-static uint8_t  s_tx[UART_RING];
-static volatile size_t s_tx_head, s_tx_tail;
-static volatile bool   s_tx_busy;
-static uint8_t  s_tx_chunk[128];
-static uint8_t  s_rx[UART_RING];
-static volatile size_t s_rx_head, s_rx_tail;
-
 /* ------------------------------------------------------------------------------------------------ helpers */
-
-static inline size_t Ring_Used(size_t head, size_t tail) { return (head - tail + UART_RING) % UART_RING; }
-static inline size_t Ring_Free(size_t head, size_t tail) { return UART_RING - 1u - Ring_Used(head, tail); }
 
 static void Dwt_Init(void)
 {
@@ -109,37 +94,8 @@ static void Stack_Paint(void)
     }
 }
 
-/**
- * RA6T3 PGA, pseudo-differential mode on AN000..AN002 against PGAVSS000 (P003):
- *   Vout = G * (ANn - PGAVSS) + AVCC0/2,   P00nDG: 00 = 1.5, 01 = 2.333, 10 = 4.0, 11 = 5.667
- * Register access per the RA6T3 Hardware User's Manual (ADPGACR / ADPGAGS0 / ADPGADCR0); FSP's r_adc disables
- * the PGA at open, so this runs after R_ADC_Open and before the first scan. Verify on hardware (docs/bringup.md).
- */
-static void Pga_ConfigureDifferential(uint8_t channel_mask, uint8_t dg)
-{
-    uint16_t acr   = R_ADC0->ADPGACR;
-    uint16_t dcr   = R_ADC0->ADPGADCR0;
-    uint16_t gain  = R_ADC0->ADPGAGS0;
-    for (uint8_t ch = 0; ch < 3u; ch++)
-    {
-        if (channel_mask & (1u << ch))
-        {
-            uint16_t shift = (uint16_t) (ch * 4u);
-            /* SEL0 = 0 (no through path), SEL1 = 1 (amplifier path), ENAMP = 1, GEN = 1 */
-            acr  = (uint16_t) ((acr & (uint16_t) ~(0xFu << shift)) | (uint16_t) (0xEu << shift));
-            /* DEN = 1, DG = dg */
-            dcr  = (uint16_t) ((dcr & (uint16_t) ~(0xFu << shift)) | (uint16_t) (((uint16_t) (dg & 0x3u) | 0x8u) << shift));
-            gain = (uint16_t) (gain & (uint16_t) ~(0xFu << shift));      /* single-ended gain field unused */
-        }
-    }
-    R_ADC0->ADPGAGS0  = gain;
-    R_ADC0->ADPGADCR0 = dcr;
-    R_ADC0->ADPGACR   = acr;
-}
-
 static void Pwm_WriteDuties(void)
 {
-#if AG_DEFAULT_MOTOR_TYPE == 1
     /* R_GPT_THREE_PHASE_DutyCycleSet() takes the raw compare value, not a duty: GTIOCA is high while the counter
      * is above it, so high time = period - compare (unlike R_GPT_DutyCycleSet, which converts for us). Passing
      * the duty straight through inverted every phase voltage; found on the bench 2026-11-22 when the current
@@ -154,36 +110,6 @@ static void Pwm_WriteDuties(void)
         d.duty_buffer[ch] = d.duty[ch];
     }
     (void) R_GPT_THREE_PHASE_DutyCycleSet(&g_three_phase_ctrl, &d);
-#else
-    (void) R_GPT_DutyCycleSet(&g_gpt_u_ctrl, s_duty_counts[0], GPT_IO_PIN_GTIOCA);
-    (void) R_GPT_DutyCycleSet(&g_gpt_u_ctrl, s_duty_counts[1], GPT_IO_PIN_GTIOCB);
-    (void) R_GPT_DutyCycleSet(&g_gpt_v_ctrl, s_duty_counts[2], GPT_IO_PIN_GTIOCA);
-    (void) R_GPT_DutyCycleSet(&g_gpt_v_ctrl, s_duty_counts[3], GPT_IO_PIN_GTIOCB);
-#endif
-}
-
-static void Uart_KickTx(void)
-{
-    if (s_tx_busy)
-    {
-        return;
-    }
-    size_t used = Ring_Used(s_tx_head, s_tx_tail);
-    if (used == 0u)
-    {
-        return;
-    }
-    size_t n = (used > sizeof(s_tx_chunk)) ? sizeof(s_tx_chunk) : used;
-    for (size_t i = 0; i < n; i++)
-    {
-        s_tx_chunk[i] = s_tx[s_tx_tail];
-        s_tx_tail = (s_tx_tail + 1u) % UART_RING;
-    }
-    s_tx_busy = true;
-    if (FSP_SUCCESS != R_SCI_UART_Write(&g_uart0_ctrl, s_tx_chunk, (uint32_t) n))
-    {
-        s_tx_busy = false;
-    }
 }
 
 /* ------------------------------------------------------------------------------------------------ callbacks */
@@ -213,21 +139,18 @@ void adc0_callback(adc_callback_args_t *p_args)
     (void) R_ADC_Read(&g_adc0_ctrl, ADC_CHANNEL_1, &v); frame.raw[1] = v;
     (void) R_ADC_Read(&g_adc0_ctrl, ADC_CHANNEL_2, &v); frame.raw[2] = v;
 #endif
-    frame.raw[3] = 0u;
     (void) R_ADC_Read(&g_adc0_ctrl, ADC_CHANNEL_4, &v); frame.vbus_raw = v;
     (void) R_ADC_Read(&g_adc0_ctrl, ADC_CHANNEL_5, &v); frame.aux_raw  = v;
     bool trace_glitch = false;
     if (s_outputs_enabled)
     {
         if (s_trace_since_enable < 0xFFFFFFFFu) { s_trace_since_enable++; }
-#if defined(AG_SENSE_EXTERNAL_CSA)
         if ((s_trace_since_enable > 2000u) &&
             ((frame.raw[0] < AG_TRACE_LOW_COUNTS) || (frame.raw[1] < AG_TRACE_LOW_COUNTS) || (frame.raw[2] < AG_TRACE_LOW_COUNTS)))
         {
             trace_glitch = true;
             g_trace_glitches++;
         }
-#endif
     }
     if (s_outputs_enabled && !g_trace_frozen)
     {
@@ -285,26 +208,6 @@ void agt_tick_callback(timer_callback_args_t *p_args)
     }
 }
 
-void uart0_callback(uart_callback_args_t *p_args)
-{
-    switch (p_args->event)
-    {
-        case UART_EVENT_RX_CHAR:
-            if (Ring_Free(s_rx_head, s_rx_tail) > 0u)
-            {
-                s_rx[s_rx_head] = (uint8_t) p_args->data;
-                s_rx_head = (s_rx_head + 1u) % UART_RING;
-            }
-            break;
-        case UART_EVENT_TX_COMPLETE:
-            s_tx_busy = false;
-            Uart_KickTx();
-            break;
-        default:
-            break;
-    }
-}
-
 void sw1_irq_callback(external_irq_callback_args_t *p_args)
 {
     (void) p_args;
@@ -315,7 +218,7 @@ void sw1_irq_callback(external_irq_callback_args_t *p_args)
 bool AG_HAL_Init(const ag_hal_init_t *init)
 {
     s_init = *init;
-    s_duty_count = (init->topology == AG_HAL_PWM_THREE_PHASE) ? 3u : 4u;
+    s_duty_count = 3u;
     for (uint8_t i = 0; i < AG_HAL_MAX_PWM_OUTPUTS; i++)
     {
         s_duty_counts[i] = (uint16_t) (AG_PWM_PERIOD_COUNTS / 2u);
@@ -324,9 +227,6 @@ bool AG_HAL_Init(const ag_hal_init_t *init)
     s_outputs_enabled = false;
     s_killed  = false;
     s_hw_trip = false;
-    s_tx_head = s_tx_tail = 0u;
-    s_rx_head = s_rx_tail = 0u;
-    s_tx_busy = false;
 
     Stack_Paint();
     Dwt_Init();
@@ -334,38 +234,21 @@ bool AG_HAL_Init(const ag_hal_init_t *init)
     (void) R_ELC_Open(&g_elc_ctrl, &g_elc_cfg);
     (void) R_ELC_Enable(&g_elc_ctrl);          /* carries the GPT1 A/D start request to ADC0 */
 
-    /* UART first so early faults can be reported. */
-    (void) R_SCI_UART_BaudCalculate(115200u, false, 5000u, &g_uart0_baud_setting);
-    (void) R_SCI_UART_Open(&g_uart0_ctrl, &g_uart0_cfg);
-
     /* Output disable path before the timers. */
     (void) R_POEG_Open(&g_poeg0_ctrl, &g_poeg0_cfg);
     (void) R_POEG_Reset(&g_poeg0_ctrl);
 
-    /* ADC: scan configuration, then the PGA (r_adc disables it at open), then wait for the GPT trigger. */
+    /* ADC: scan configuration, then wait for the GPT trigger. The current signals come amplified from the
+     * driver (DRV8316 SOx): R_ADC_Open left the PGA off, so AN000..AN002 go to the sample-and-hold circuits
+     * directly. */
     (void) R_ADC_Open(&g_adc0_ctrl, &g_adc0_cfg);
     (void) R_ADC_ScanCfg(&g_adc0_ctrl, &g_adc0_channel_cfg);
-#if defined(AG_SENSE_EXTERNAL_CSA)
-    /* Amplified current signals from the driver (DRV8316 SOx): R_ADC_Open left the PGA off, so AN000..AN002 go
-     * to the sample-and-hold circuits directly. */
-    (void) Pga_ConfigureDifferential;
-#else
-    Pga_ConfigureDifferential(0x07u, 0x1u);   /* AN000..AN002, gain 2.333 */
-#endif
     (void) R_ADC_ScanStart(&g_adc0_ctrl);      /* arms the hardware trigger */
 
     /* PWM timers run from init so the ADC is clocked by the carrier even while the outputs are off. */
-#if AG_DEFAULT_MOTOR_TYPE == 1
     (void) R_GPT_THREE_PHASE_Open(&g_three_phase_ctrl, &g_three_phase_cfg);
     Pwm_WriteDuties();
     (void) R_GPT_THREE_PHASE_Start(&g_three_phase_ctrl);
-#else
-    (void) R_GPT_Open(&g_gpt_u_ctrl, &g_gpt_u_cfg);
-    (void) R_GPT_Open(&g_gpt_v_ctrl, &g_gpt_v_cfg);
-    Pwm_WriteDuties();
-    /* Simultaneous start of channels 1 and 2 so the two carriers (and the trough sampling) stay aligned. */
-    R_GPT1->GTSTR = (1U << 1) | (1U << 2);
-#endif
     /* Outputs stay disabled (POEG software request) until AG_HAL_PwmEnable(true). */
     (void) R_POEG_OutputDisable(&g_poeg0_ctrl);
     R_IOPORT_PinWrite(&g_ioport_ctrl, AG_PIN_DRV_ENABLE, BSP_IO_LEVEL_LOW);
@@ -380,8 +263,6 @@ bool AG_HAL_Init(const ag_hal_init_t *init)
 
 #if defined(AG_ENCODER_QUAD_CPR)
     EncoderQuad_Init();
-#elif defined(AG_ENCODER_AS5600)
-    As5600_Init();
 #endif
 
     (void) R_AGT_Open(&g_agt_tick_ctrl, &g_agt_tick_cfg);
@@ -487,39 +368,21 @@ void AG_HAL_DelayMs(uint32_t ms)
     R_BSP_SoftwareDelay(ms, BSP_DELAY_UNITS_MILLISECONDS);
 }
 
+/* The console is the debug probe's RTT channel. A line is taken whole or not at all, so the caller asks for the
+ * free space first; with no host reading, the buffer fills once and output is dropped from then on. */
 size_t AG_HAL_UartWrite(const uint8_t *data, size_t len)
 {
-    /* Mirror to the debug-probe console; dropped silently when no host is reading. */
-    (void) Rtt_Write(data, len);
-
-    size_t n = 0u;
-    while ((n < len) && (Ring_Free(s_tx_head, s_tx_tail) > 0u))
-    {
-        s_tx[s_tx_head] = data[n++];
-        s_tx_head = (s_tx_head + 1u) % UART_RING;
-    }
-    Uart_KickTx();
-    return n;
+    return Rtt_Write(data, len);
 }
 
 size_t AG_HAL_UartRead(uint8_t *data, size_t len)
 {
-    size_t n = 0u;
-    while ((n < len) && (s_rx_tail != s_rx_head))
-    {
-        data[n++] = s_rx[s_rx_tail];
-        s_rx_tail = (s_rx_tail + 1u) % UART_RING;
-    }
-    if (n < len)
-    {
-        n += Rtt_Read(&data[n], len - n);   /* commands typed into the debug-probe console */
-    }
-    return n;
+    return Rtt_Read(data, len);            /* commands typed into the debug-probe console */
 }
 
 size_t AG_HAL_UartTxFree(void)
 {
-    return Ring_Free(s_tx_head, s_tx_tail);
+    return Rtt_WriteFree();
 }
 
 void AG_HAL_LedSet(uint8_t index, bool on)
@@ -555,7 +418,8 @@ void AG_HAL_ExitCritical(uint32_t key)
     __set_PRIMASK(key);
 }
 
-/* Reference shaft encoder (validation only). Built in with AG_ENCODER_AS5600; otherwise "not fitted". */
+/* Reference shaft encoder (validation only): the quadrature encoder when AG_ENCODER_QUAD_CPR is set, otherwise
+ * "not fitted". */
 bool AG_HAL_RefAngleRead(float *angle_rad)
 {
 #if defined(AG_ENCODER_QUAD_CPR)
@@ -567,14 +431,6 @@ bool AG_HAL_RefAngleRead(float *angle_rad)
     if (m < 0) { m += cpr; }
     *angle_rad = (float) m * (6.28318530717959f / (float) cpr);
     return true;
-#elif defined(AG_ENCODER_AS5600)
-    uint16_t raw = 0u;
-    if (!As5600_ReadRaw(&raw))
-    {
-        return false;
-    }
-    *angle_rad = (float) raw * (6.28318530717959f / 4096.0f);
-    return true;
 #else
     (void) angle_rad;
     return false;
@@ -585,8 +441,6 @@ size_t AG_HAL_RefAngleDiag(char *buf, size_t cap)
 {
 #if defined(AG_ENCODER_QUAD_CPR)
     return EncoderQuad_Diag(buf, cap, (uint32_t) (AG_ENCODER_QUAD_CPR));
-#elif defined(AG_ENCODER_AS5600)
-    return As5600_Diag(buf, cap);
 #else
     if (cap > 0u) { buf[0] = '\0'; }
     return 0u;
@@ -606,17 +460,6 @@ uint32_t AG_HAL_RefAngleStatus(void)
 {
 #if defined(AG_ENCODER_QUAD_CPR)
     return AG_HAL_REF_PRESENT | AG_HAL_REF_MAGNET_OK;   /* an incremental encoder cannot report either; assumed */
-#elif defined(AG_ENCODER_AS5600)
-    if (!As5600_Present())
-    {
-        return 0u;
-    }
-    uint8_t  st    = As5600_Status();
-    uint32_t flags = AG_HAL_REF_PRESENT;
-    if (st & 0x10u) { flags |= AG_HAL_REF_MAGNET_WEAK; }
-    if (st & 0x08u) { flags |= AG_HAL_REF_MAGNET_STRONG; }
-    if ((st & 0x20u) && !(st & 0x18u)) { flags |= AG_HAL_REF_MAGNET_OK; }
-    return flags;
 #else
     return 0u;
 #endif

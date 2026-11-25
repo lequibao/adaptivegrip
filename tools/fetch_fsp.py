@@ -20,10 +20,10 @@ import sys
 import urllib.request
 import zipfile
 
-MODULES = ["r_gpt", "r_gpt_three_phase", "r_adc", "r_poeg", "r_sci_uart", "r_agt", "r_elc", "r_dac", "r_ioport", "r_icu"]
+MODULES = ["r_gpt", "r_gpt_three_phase", "r_adc", "r_poeg", "r_agt", "r_elc", "r_dac", "r_ioport", "r_icu"]
 API_HEADERS = [
     "bsp_api.h", "fsp_common_api.h", "fsp_features.h", "fsp_version.h",
-    "r_timer_api.h", "r_three_phase_api.h", "r_adc_api.h", "r_poeg_api.h", "r_uart_api.h", "r_transfer_api.h",
+    "r_timer_api.h", "r_three_phase_api.h", "r_adc_api.h", "r_poeg_api.h",
     "r_elc_api.h", "r_dac_api.h", "r_ioport_api.h", "r_external_irq_api.h",
 ]
 

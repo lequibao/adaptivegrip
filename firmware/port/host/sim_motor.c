@@ -27,21 +27,19 @@ void Sim_DefaultParams(sim_params_t *p, const ag_config_t *cfg)
     p->R          = cfg->motor.phase_resistance_ohm;
     p->L          = cfg->motor.phase_inductance_h;
     p->pole_pairs = (float) cfg->motor.pole_pairs;
-    p->two_phase  = (cfg->motor_type == AG_MOTOR_TYPE_STEPPER_BIPOLAR);
     if (cfg->motor.flux_linkage_wb > 0.0f)
     {
         p->lambda = cfg->motor.flux_linkage_wb;
     }
     else
     {
-        /* Typical values: NEMA17 ~0.4 Nm at 1.7 A per phase -> lambda ~ 3.3 mWb; small 7-pp BLDC ~ 6 mWb. */
-        p->lambda = p->two_phase ? 3.3e-3f : 6.0e-3f;
+        p->lambda = 6.0e-3f;      /* a typical small motor with 7 pole pairs */
     }
     p->vbus       = cfg->limits.vbus_nominal_v;
-    p->J          = p->two_phase ? 2.0e-5f : 1.0e-5f;     /* rotor + finger/transmission reflected inertia */
+    p->J          = 1.0e-5f;                                /* rotor + finger/transmission reflected inertia */
     p->B          = 1.0e-4f;                                /* bearings + finger pivot + transmission */
-    p->coulomb    = p->two_phase ? 0.01f : 0.004f;
-    p->detent_nm  = p->two_phase ? 0.015f : 0.0f;
+    p->coulomb    = 0.004f;
+    p->detent_nm  = 0.0f;
     p->closing_direction = cfg->mechanics.closing_direction;
     p->object_present = false;
     p->object_angle   = 1.0f;
@@ -53,6 +51,39 @@ void Sim_DefaultParams(sim_params_t *p, const ag_config_t *cfg)
     p->current_noise_a = 0.005f;
     p->offset_error_a  = 0.0f;
     p->substeps        = 20u;
+}
+
+void Sim_ReferenceMotor(ag_config_t *cfg)
+{
+    cfg->motor.phase_resistance_ohm        = 2.0f * (2.0f / 3.0f);
+    cfg->motor.phase_inductance_h          = 3.0e-3f * (2.0f / 3.0f);
+    cfg->motor.phase_inductance_q_h        = cfg->motor.phase_inductance_h;
+    cfg->motor.pole_pairs                  = 50u;
+    cfg->motor.rated_current_a             = 1.2f;
+    cfg->motor.max_current_a               = 1.5f;
+    cfg->motor.bemf_speed_floor_rad_s      = 15.0f;
+    cfg->motor.bemf_speed_floor_base_rad_s = 15.0f;
+    cfg->motor.resistance_uncertainty      = 0.1f;
+    cfg->motor.flux_linkage_wb             = 0.0f;     /* from Kt, in Config_Derive */
+    cfg->grip.approach_speed_rad_s         = 3.0f;
+    cfg->control.sensorless_switch_speed_rad_s = 60.0f;
+    cfg->control.sync_damping_gain         = 300.0f;   /* ~0.2 damping ratio for this rotor at 0.5 A */
+    cfg->control.current_kp                = 0.0f;     /* derived again from the new R and L */
+    cfg->control.current_ki                = 0.0f;
+    cfg->control.observer_gamma            = 0.0f;
+    Config_Derive(cfg);
+}
+
+void Sim_ReferenceParams(sim_params_t *p, const ag_config_t *cfg)
+{
+    Sim_DefaultParams(p, cfg);
+    if (cfg->motor.flux_linkage_wb <= 0.0f)
+    {
+        p->lambda = 2.2e-3f;        /* Kt 0.165 Nm/A at 50 pole pairs */
+    }
+    p->J         = 2.0e-5f;
+    p->coulomb   = 0.01f;
+    p->detent_nm = 0.015f;
 }
 
 void Sim_Init(sim_motor_t *s, const ag_config_t *cfg, const sim_params_t *p)
@@ -110,15 +141,7 @@ void Sim_Step(sim_motor_t *s, const float *duty, uint8_t count, float period_s, 
     float va = 0.0f, vb = 0.0f, vc = 0.0f;
     if (outputs_enabled)
     {
-        if (p->two_phase)
-        {
-            if (count >= 4u)
-            {
-                va = p->vbus * (duty[0] - duty[1]);
-                vb = p->vbus * (duty[2] - duty[3]);
-            }
-        }
-        else if (count >= 3u)
+        if (count >= 3u)
         {
             float vn = p->vbus * (duty[0] + duty[1] + duty[2]) / 3.0f;
             va = p->vbus * duty[0] - vn;
@@ -139,50 +162,30 @@ void Sim_Step(sim_motor_t *s, const float *duty, uint8_t count, float period_s, 
         ct = cosf(s->theta_e);
 
         float torque;
-        if (p->two_phase)
+        float ea = -p->lambda * we * st;
+        float eb = -p->lambda * we * sinf(s->theta_e - 2.0943951f);
+        float ec = -p->lambda * we * sinf(s->theta_e + 2.0943951f);
+        if (!outputs_enabled)
         {
-            float ea = -p->lambda * we * st;
-            float eb =  p->lambda * we * ct;
-            if (!outputs_enabled)
-            {
-                /* Switches open: current can only decay through the body diodes; approximate by forcing a
-                 * fast decay toward zero. */
-                s->i_a *= 0.5f;
-                s->i_b *= 0.5f;
-            }
-            else
-            {
-                s->i_a += dt * (va - p->R * s->i_a - ea) / p->L;
-                s->i_b += dt * (vb - p->R * s->i_b - eb) / p->L;
-            }
-            s->i_c = 0.0f;
-            torque = p->pole_pairs * p->lambda * (s->i_b * ct - s->i_a * st);
-            if (p->detent_nm > 0.0f)
-            {
-                torque -= p->detent_nm * sinf(4.0f * s->theta_e);
-            }
+            /* Switches open: current can only decay through the body diodes; approximate by forcing a fast
+             * decay toward zero. */
+            s->i_a *= 0.5f; s->i_b *= 0.5f; s->i_c *= 0.5f;
         }
         else
         {
-            float ea = -p->lambda * we * st;
-            float eb = -p->lambda * we * sinf(s->theta_e - 2.0943951f);
-            float ec = -p->lambda * we * sinf(s->theta_e + 2.0943951f);
-            if (!outputs_enabled)
-            {
-                s->i_a *= 0.5f; s->i_b *= 0.5f; s->i_c *= 0.5f;
-            }
-            else
-            {
-                s->i_a += dt * (va - p->R * s->i_a - ea) / p->L;
-                s->i_b += dt * (vb - p->R * s->i_b - eb) / p->L;
-                s->i_c += dt * (vc - p->R * s->i_c - ec) / p->L;
-                /* keep the star point constraint numerically clean */
-                float sum = (s->i_a + s->i_b + s->i_c) / 3.0f;
-                s->i_a -= sum; s->i_b -= sum; s->i_c -= sum;
-            }
-            ag_phase_currents_t ip = { s->i_a, s->i_b, s->i_c };
-            ag_vec2_t ab = AG_Clarke3(&ip);
-            torque = 1.5f * p->pole_pairs * p->lambda * (ab.y * ct - ab.x * st);
+            s->i_a += dt * (va - p->R * s->i_a - ea) / p->L;
+            s->i_b += dt * (vb - p->R * s->i_b - eb) / p->L;
+            s->i_c += dt * (vc - p->R * s->i_c - ec) / p->L;
+            /* keep the star point constraint numerically clean */
+            float sum = (s->i_a + s->i_b + s->i_c) / 3.0f;
+            s->i_a -= sum; s->i_b -= sum; s->i_c -= sum;
+        }
+        ag_phase_currents_t ip = { s->i_a, s->i_b, s->i_c };
+        ag_vec2_t ab = AG_Clarke3(&ip);
+        torque = 1.5f * p->pole_pairs * p->lambda * (ab.y * ct - ab.x * st);
+        if (p->detent_nm > 0.0f)
+        {
+            torque -= p->detent_nm * sinf(4.0f * s->theta_e);
         }
 
         float t_ext = Sim_ExternalTorque(s);
@@ -238,43 +241,10 @@ void Sim_AdcFrame(const sim_motor_t *s, ag_hal_adc_frame_t *frame, uint32_t time
         n[k] = s->p.current_noise_a * Sim_Rand(&sm->rng);
     }
 
-    if (s->cfg->motor_type == AG_MOTOR_TYPE_BLDC)
-    {
-        /* Low-side leg shunts read -I_phase (current into the motor flows up through the shunt). */
-        float pol = (cs->topology == AG_SENSE_LOW_SIDE_PER_LEG) ? -1.0f : 1.0f;
-        frame->raw[0] = Sim_AmpsToRaw(s, s->i_a + n[0], pol);
-        frame->raw[1] = Sim_AmpsToRaw(s, s->i_b + n[1], pol);
-        frame->raw[2] = Sim_AmpsToRaw(s, s->i_c + n[2], pol);
-    }
-    else
-    {
-        switch (cs->topology)
-        {
-            case AG_SENSE_LOW_SIDE_PER_LEG:
-                if (cs->channel_count >= 4u)
-                {
-                    frame->raw[0] = Sim_AmpsToRaw(s, s->i_a + n[0], -1.0f);
-                    frame->raw[1] = Sim_AmpsToRaw(s, s->i_a + n[1],  1.0f);
-                    frame->raw[2] = Sim_AmpsToRaw(s, s->i_b + n[2], -1.0f);
-                    frame->raw[3] = Sim_AmpsToRaw(s, s->i_b + n[3],  1.0f);
-                }
-                else
-                {
-                    frame->raw[0] = Sim_AmpsToRaw(s, s->i_a + n[0], -1.0f);
-                    frame->raw[1] = Sim_AmpsToRaw(s, s->i_b + n[1], -1.0f);
-                }
-                break;
-            case AG_SENSE_BRIDGE_RETURN_UNSIGNED:
-                frame->raw[0] = Sim_AmpsToRaw(s, AG_Abs(s->i_a) + n[0], 1.0f);
-                frame->raw[1] = Sim_AmpsToRaw(s, AG_Abs(s->i_b) + n[1], 1.0f);
-                break;
-            case AG_SENSE_INLINE_BIDIRECTIONAL:
-            default:
-                frame->raw[0] = Sim_AmpsToRaw(s, s->i_a + n[0], 1.0f);
-                frame->raw[1] = Sim_AmpsToRaw(s, s->i_b + n[1], 1.0f);
-                break;
-        }
-    }
+    /* A low-side sense element reads -I_phase (current into the motor flows up through it). */
+    frame->raw[0] = Sim_AmpsToRaw(s, s->i_a + n[0], -1.0f);
+    frame->raw[1] = Sim_AmpsToRaw(s, s->i_b + n[1], -1.0f);
+    frame->raw[2] = Sim_AmpsToRaw(s, s->i_c + n[2], -1.0f);
     /* Bus voltage through a notional divider is reported by the HAL layer; raw left 0 here. */
     frame->vbus_raw = 0u;
 }

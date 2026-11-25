@@ -1,9 +1,9 @@
 # AdaptiveGrip — motor-sensed adaptive gripper on the Renesas FPB-RA6T3
 
 A single-finger gripper whose motor is both actuator and sensor: object contact, grip load and object compliance are
-inferred from phase currents measured through 100 mΩ shunts and from the drive's own electrical behaviour. No load
-cell, no tactile sensor, no Hall sensors or encoder. Either a bipolar stepper (two H-bridges) or a 3-phase BLDC
-(external inverter) can be selected at build time.
+inferred from the phase currents and from the drive's own electrical behaviour. No load cell, no tactile sensor, no
+Hall sensors, and no encoder in the control loop. The motor is a small 3-phase brushless gimbal motor on a driver
+board with its own current-sense amplifiers.
 
 The brief this implements is in [docs/brief-adaptivegrip.md](docs/brief-adaptivegrip.md). The research behind the
 algorithm choices is in [reports/Sensorless gripper motor control RA6T3.md](reports/Sensorless%20gripper%20motor%20control%20RA6T3.md)
@@ -14,20 +14,19 @@ algorithm choices is in [reports/Sensorless gripper motor control RA6T3.md](repo
 | Path | Content |
 |---|---|
 | `firmware/src/` | Portable core (C11, no vendor headers): d/q current control, synchronous (I/f) field drive, back-EMF load-angle estimator, flux observer + PLL, flux odometer for standstill load-angle tracking, contact reflex, gripper state machine, compliance probe, command/telemetry, faults. |
-| `firmware/port/ra6t3/` | FPB-RA6T3 port on FSP 5.4.0 (the version Renesas' own FPB-RA6T3 example uses; its static linker script is reused): GPT PWM (three-phase or dual H-bridge), ADC with PGA and sample-and-hold triggered at the carrier trough, POEG kill path, SCI UART, AGT tick. Generated configuration headers, vector table, pin table, linker scripts, CMake. |
+| `firmware/port/ra6t3/` | FPB-RA6T3 port on FSP 5.4.0 (the version Renesas' own FPB-RA6T3 example uses; its static linker script is reused): GPT three-phase PWM, ADC with sample-and-hold triggered at the carrier trough, POEG kill path, quadrature counter for the reference encoder, console through the debug probe (RTT), AGT tick. Generated configuration headers, vector table, pin table, linker scripts, CMake. |
 | `firmware/port/host/` | Host HAL with a motor + object plant model so the whole control chain runs and is regression tested on a PC. |
-| `tests/` | 1046 checks: math, current scaling, configuration, contact detection, compliance, motor-level simulation (stepper and BLDC), full gripper cycles on rigid and soft objects, fault path. |
+| `tests/` | 1042 checks: math, current scaling, configuration, contact detection, compliance, motor-level simulation, full gripper cycles on rigid and soft objects, fault path. The grip cycles run on a simulated reference motor with 50 pole pairs (`Sim_ReferenceMotor`), not on the 2804 of the bench. |
 | `tools/` | `fspgen.py` (FSP config headers from the pack XML without the GUI), `fetch_fsp.py` (download/assemble FSP sources), simulation and experiment runners; bench tools through the board's own debug probe: `flash.py`, `rtt_console.py` (console and logging), `contact_dump.py` (what happened around each contact), `trace_dump.py` (current loop), `stack_mark.py`, `make_grab_figures.py` (results page), `live_display.py` (live page for an audience: state, verdict of the last grab, load angle), `thermal_hold.py` (winding temperature rise during a long hold), `soak_test.py` (unattended close/release cycles with every cycle checked), `friction_probe.py` (how much current it takes to turn the mechanism). |
 | `mechanism/finger/` | The printed single-finger mechanism (30:1 spur gears): FreeCAD script, printable files, assembly. Build the firmware for it with `-DAG_MECHANISM=finger30`. |
 | `docs/` | [hardware.md](docs/hardware.md) wiring and pin tables, [bringup.md](docs/bringup.md) step-by-step procedure, [engineering-log.md](docs/engineering-log.md). |
 
 ## How it works (short)
 
-1. **Current sensing** — three (BLDC) or two (stepper) low-side shunt voltages go straight into the RA6T3 PGA in
-   pseudo-differential mode (gain 2.333, ±4 A full scale, 3.5 mA/LSB), sampled simultaneously at the PWM trough.
-   Offsets are calibrated at every enable.
-2. **Current control** — d/q PI regulators (shared by both motor types; the stepper is a 2-phase PMSM) with
-   decoupling and voltage-vector limiting, 20 kHz.
+1. **Current sensing** — the driver's three current-sense outputs (0.15 V/A, 5.4 mA/LSB) go to the RA6T3's
+   sample-and-hold inputs and are sampled simultaneously at the PWM trough. Offsets are calibrated at every
+   enable.
+2. **Current control** — d/q PI regulators with decoupling and voltage-vector limiting, 20 kHz.
 3. **Drive** — synchronous field ("I/f" / current-regulated microstepping): the commanded field angle is the
    position reference; as long as the rotor stays within one load angle the position is known without any sensor.
    A back-EMF-based damping term removes the open-loop resonance. For the BLDC a flux observer + PLL runs in
@@ -35,7 +34,7 @@ algorithm choices is in [reports/Sensorless gripper motor control RA6T3.md](repo
 4. **Motor as sensor while moving** — the voltage model in the commanded frame gives the load angle δ and the
    ratio of actual to expected back-EMF; contact and stall show up within a millisecond.
 5. **Contact reflex** — the fast loop freezes the field the moment the load angle reaches its target or the rotor
-   stalls, before a pole can slip (slow-loop reaction would be too late at 50 pole pairs).
+   stalls, before a pole can slip (a reaction in the slow loop would come too late).
 6. **Motor as sensor at standstill** — back-EMF vanishes when the rotor stops, so the gripper integrates the
    back-EMF vector (a *flux odometer*) to track every rotor movement caused by a field step or a current change,
    and loads the object quasi-statically to the target load angle whatever its stiffness. Grip torque is then
@@ -71,12 +70,11 @@ cmake -S firmware/port/ra6t3 -B build/ra6t3 -G Ninja -DCMAKE_BUILD_TYPE=Debug -D
 cmake --build build/ra6t3
 ```
 
-Add `-DAG_MOTOR_BLDC=ON` for the 3-phase build, and `-DAG_SENSE_EXTERNAL_CSA=ON` when the driver supplies amplified
-current signals itself (DRV8316). `-DAG_BOARD_SIMPLEFOC_MINI_V2=ON` is the preset for the bench set-up in use: a
-SimpleFOCMini v2 with a 2804 gimbal motor ([docs/hardware.md](docs/hardware.md), set-up A). Flash with
+`-DAG_BOARD_SIMPLEFOC_MINI_V2=ON` is the preset for the bench set-up in use: a SimpleFOCMini v2 with a 2804 gimbal
+motor ([docs/hardware.md](docs/hardware.md)); add `-DAG_SENSE_SWAP_VW=ON` for the wiring as built and
+`-DAG_MECHANISM=finger30` for the finger. Flash with
 `python tools/flash.py <build dir>` (J-Link, device `R7FA6T3BB`, SWD, probe selected by serial).
-Telemetry and commands run through the debugger with `python tools/rtt_console.py` (no adapter needed), and also on
-SCI0 (Arduino D0/D1, 115200 8N1) through a 3.3 V USB-UART adapter.
+Telemetry and commands run through the debugger with `python tools/rtt_console.py` (no adapter needed).
 
 ## Commands
 
@@ -88,12 +86,12 @@ finger mechanism (see [bringup.md](docs/bringup.md), section 1d).
 
 ## Status
 
-State on 2026-11-25. Everything compiles for the host and the 1046 checks pass, including simulated grip cycles.
+State on 2026-11-25. Everything compiles for the host and the 1042 checks pass, including simulated grip cycles.
 
 **Working on hardware** (FPB-RA6T3, SimpleFOCMini v2, 2804 gimbal motor, 15 V, the printed finger of
 `mechanism/finger/`):
 
-- Clock tree, 1 kHz tick, the 20 kHz PWM-triggered ADC and current-loop interrupt (33 µs as a rule, 45 µs at
+- Clock tree, 1 kHz tick, the 20 kHz PWM-triggered ADC and current-loop interrupt (33 µs as a rule, 43 µs at
   most, of the 50 µs period), console through the debug probe.
 - Current loop, motor identification and synchronous moves, checked against the motor's quadrature encoder. The
   load-angle estimate agrees with the encoder within about 0.15 rad under load.
@@ -115,8 +113,9 @@ State on 2026-11-25. Everything compiles for the host and the 1046 checks pass, 
   grip is not supervised after the stop.
 - Force is not given in newtons.
 
-**Not tried on hardware:** the shunt/PGA current path (the driver board supplies amplified current signals), the
-stepper path, the AS5600 driver.
+**Removed on 2026-11-25**, because they never ran on hardware: the bipolar stepper with its two H-bridges (board
+port, portable core and simulation), the shunt/PGA current path, the 6-PWM option, the AS5600 driver and the UART
+console on D0/D1. The firmware drives one kind of motor, a three-phase one, on one kind of power stage.
 
 A printed screw vise was the first mechanism and was dropped on 2026-11-25; see
 [docs/hardware.md](docs/hardware.md). The procedure for the bench is in [docs/bringup.md](docs/bringup.md), the

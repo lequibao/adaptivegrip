@@ -19,10 +19,6 @@
 extern "C" {
 #endif
 
-#ifndef AG_DEFAULT_MOTOR_TYPE
-#define AG_DEFAULT_MOTOR_TYPE AG_MOTOR_TYPE_STEPPER_BIPOLAR
-#endif
-
 #ifndef AG_VBUS_DIVIDER_RATIO
 #define AG_VBUS_DIVIDER_RATIO 0.0f   /**< 0 = no bus voltage divider wired to the ADC. */
 #endif

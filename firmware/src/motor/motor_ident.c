@@ -14,7 +14,7 @@ void Ident_Init(motor_ident_t *id, const ag_config_t *cfg, float dt)
     id->cfg   = cfg;
     id->dt    = dt;
     id->state = IDENT_IDLE;
-    id->axes_total = (cfg->motor_type == AG_MOTOR_TYPE_STEPPER_BIPOLAR) ? 2u : 1u;
+    id->axes_total = 1u;
     id->fail_reason = "";
     id->r_result = 0.0f;
     id->l_result = 0.0f;
@@ -171,7 +171,7 @@ bool Ident_Apply(const motor_ident_t *id, ag_config_t *cfg)
     }
     cfg->motor.phase_resistance_ohm = id->r_result;
     cfg->motor.phase_inductance_h   = id->l_result;
-    if (cfg->motor.phase_inductance_q_h <= 0.0f || cfg->motor_type == AG_MOTOR_TYPE_STEPPER_BIPOLAR)
+    if (cfg->motor.phase_inductance_q_h <= 0.0f)
     {
         cfg->motor.phase_inductance_q_h = id->l_result;
     }

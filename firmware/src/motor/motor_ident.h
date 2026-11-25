@@ -8,7 +8,6 @@
  *   2. HOLD    : 200 ms at constant voltage; average V and I  ->  R = V / I.
  *   3. DECAY   : voltage set to zero; the current decays through the winding with time constant L/R. The
  *                integral of the decaying current equals I0 * tau, so  L = R * (sum i*dt) / I0.
- *   4. (stepper only) repeat on the beta axis (phase B); report both and store the average.
  *
  * Result is written into the configuration (phase_resistance_ohm, phase_inductance_h, rl_measured = true) and
  * the current-loop gains are re-derived. Kt / pole pairs are NOT identified here (see docs/bringup.md).
@@ -38,8 +37,8 @@ typedef struct
     const ag_config_t *cfg;
     float    dt;
     ident_state_t state;
-    uint8_t  axis;             /**< 0 = alpha / phase A, 1 = beta / phase B. */
-    uint8_t  axes_total;
+    uint8_t  axis;             /**< Axis under test: always 0 (alpha). */
+    uint8_t  axes_total;       /**< Axes to measure: 1. */
     float    i_test;
     float    v_cmd;
     float    v_step;

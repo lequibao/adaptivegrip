@@ -1,6 +1,6 @@
 /**
  * @file ag_types.h
- * @brief AdaptiveGrip shared types: motor selection, feedback modes, load/force estimates, faults, gripper states.
+ * @brief AdaptiveGrip shared types: feedback modes, load/force estimates, faults, gripper states.
  *
  * Pure C11, no hardware dependencies. Everything that crosses a module boundary is defined here so that the
  * motor layer, the gripper layer and the system layer agree on one vocabulary.
@@ -16,33 +16,15 @@
 extern "C" {
 #endif
 
-/** Motor architecture selected at configuration time (see ag_config_t::motor_type). */
-typedef enum
-{
-    AG_MOTOR_TYPE_STEPPER_BIPOLAR = 0, /**< 2-phase bipolar stepper driven by two H-bridges, treated as a 2-phase PMSM. */
-    AG_MOTOR_TYPE_BLDC            = 1  /**< 3-phase BLDC/PMSM driven by an external 6-switch inverter. */
-} ag_motor_type_t;
-
 /** Rotor position source. Only OPEN_LOOP and SENSORLESS are exercised by this project; HALL/ENCODER are
  *  supported architecturally (motor_feedback.c) so the firmware does not have to be restructured later. */
 typedef enum
 {
     AG_FEEDBACK_OPEN_LOOP  = 0, /**< Commanded (synchronous) angle, no rotor measurement. */
-    AG_FEEDBACK_HALL       = 1, /**< 60-degree Hall sector feedback (BLDC only). */
+    AG_FEEDBACK_HALL       = 1, /**< 60-degree Hall sector feedback. */
     AG_FEEDBACK_ENCODER    = 2, /**< Incremental encoder feedback. */
     AG_FEEDBACK_SENSORLESS = 3  /**< Back-EMF / flux observer with PLL (needs speed). */
 } ag_feedback_mode_t;
-
-/** Where a current-sense channel sits in the power stage. Determines how a signed winding current is rebuilt. */
-typedef enum
-{
-    /** One shunt per low-side leg, sampled while all low sides conduct (PWM trough). Signed per leg. */
-    AG_SENSE_LOW_SIDE_PER_LEG = 0,
-    /** Bidirectional amplifier on an in-line (phase) shunt. Signed, valid at any time. */
-    AG_SENSE_INLINE_BIDIRECTIONAL = 1,
-    /** Single shunt in the H-bridge ground return. Unsigned magnitude; sign taken from the active diagonal. */
-    AG_SENSE_BRIDGE_RETURN_UNSIGNED = 2
-} ag_sense_topology_t;
 
 /** Fault flags. Bit set = fault latched. Cleared only by Fault_Clear() when the cause is gone. */
 typedef enum
@@ -58,7 +40,7 @@ typedef enum
     AG_FAULT_GRIP_TIMEOUT       = 1u << 7,
     AG_FAULT_DRIVER             = 1u << 8,  /**< External gate driver nFAULT asserted. */
     AG_FAULT_VBUS               = 1u << 9,  /**< Bus voltage outside range. */
-    AG_FAULT_LOSS_OF_SYNC       = 1u << 10, /**< Rotor lost synchronism with the commanded field (stepper/I-f). */
+    AG_FAULT_LOSS_OF_SYNC       = 1u << 10, /**< Rotor lost synchronism with the commanded field (I/f drive). */
     AG_FAULT_OBSERVER           = 1u << 11, /**< Sensorless observer lost lock while in closed loop. */
     AG_FAULT_OFFSET_CAL         = 1u << 12, /**< ADC offset calibration out of tolerance. */
     AG_FAULT_CONFIG             = 1u << 13, /**< Configuration failed validation. */
@@ -98,7 +80,7 @@ typedef enum
     AG_FORCE_SOURCE_MEASURED  = 2  /**< A real force sensor. Not present in this design. */
 } ag_force_source_t;
 
-/** Signed phase currents in the motor's natural frame. For a stepper only a/b are used (alpha/beta directly). */
+/** Signed phase currents in the motor's natural frame. */
 typedef struct
 {
     float a;
@@ -151,7 +133,7 @@ typedef struct
     bool  valid;
 } ag_compliance_result_t;
 
-/** Operating mode requested from a motor driver (bldc_control / stepper_control). */
+/** Operating mode requested from the motor layer. */
 typedef enum
 {
     MOTOR_MODE_DISABLED = 0,     /**< PWM off, outputs safe. */

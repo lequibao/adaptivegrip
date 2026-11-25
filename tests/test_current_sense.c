@@ -5,7 +5,7 @@ void Test_CurrentSense(void)
 {
     TEST_SUITE("current_sense");
     ag_config_t cfg;
-    Config_LoadDefaults(&cfg, AG_MOTOR_TYPE_STEPPER_BIPOLAR);
+    Config_LoadDefaults(&cfg);
     cfg.current_sense.amplifier_gain_v_per_v = 4.0f;
     cfg.current_sense.amplifier_offset_v     = 1.65f;
     cfg.current_sense.shunt_resistance_ohm   = 0.1f;

@@ -1,14 +1,10 @@
 /**
  * @file adc_current.h
- * @brief Turns a raw ADC frame into signed motor phase currents and a bus voltage, according to the shunt topology.
+ * @brief Turns a raw ADC frame into signed motor phase currents and a bus voltage.
  *
- * Topologies (ag_sense_topology_t):
- *  - BLDC, low-side per leg: channels U,V,W read -I_phase while the low side conducts (sampled at the trough).
- *    When three legs are measured, the leg with the highest duty (shortest low-side window) is discarded and
- *    reconstructed from the other two (Kirchhoff). Two legs -> third by Kirchhoff.
- *  - Stepper, in-line bidirectional: channel 0 = I_A, channel 1 = I_B, signed as-is.
- *  - Stepper, low-side per leg (4 channels): I_A = (leg1 + leg2)/2 with polarities (-1,+1), same for B.
- *  - Stepper, bridge return unsigned (2 channels): |I| only; sign taken from the last commanded winding voltage.
+ * Channels U, V, W are sensed on the low side, so each is valid only while its low-side switch conducts (sampled
+ * at the carrier trough). When three legs are measured, the leg with the highest duty (shortest low-side window)
+ * is discarded and reconstructed from the other two (Kirchhoff). Two legs -> third by Kirchhoff.
  */
 #ifndef AG_ADC_CURRENT_H
 #define AG_ADC_CURRENT_H

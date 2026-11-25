@@ -7,7 +7,8 @@ cmake_minimum_required(VERSION 3.20)
 #         -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake -DARM_TOOLCHAIN_DIR=<path to arm-none-eabi bin>
 #   cmake --build build/ra6t3
 #
-# Select the motor path with -DAG_MOTOR_BLDC=ON (default: bipolar stepper on two H-bridges).
+# The power stage is a three-phase driver with one PWM input per phase and its own current-sense amplifiers
+# (DRV8316). -DAG_BOARD_SIMPLEFOC_MINI_V2=ON selects the bench set-up in one go.
 
 project(adaptivegrip_ra6t3 C ASM)
 
@@ -15,24 +16,13 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS ON)   # FSP uses GNU extensions
 
-option(AG_MOTOR_BLDC "Build for the 3-phase BLDC path instead of the bipolar stepper" OFF)
 set(AG_VBUS_DIVIDER_RATIO "0.0f" CACHE STRING "Bus-voltage divider ratio on AN004 (0 = none wired)")
-if(AG_MOTOR_BLDC)
-    set(AG_DEFAULT_MOTOR_TYPE 1)
-else()
-    set(AG_DEFAULT_MOTOR_TYPE 0)
-endif()
 
-# Current sensing source. OFF: 100 mOhm shunts straight into the RA6T3 PGA (pseudo-differential, gain 2.333).
-# ON: the driver supplies amplified signals itself (DRV8316 SOA/SOB/SOC on A0/A1/A2); the PGA is bypassed.
-option(AG_SENSE_EXTERNAL_CSA "Phase currents come from the driver's own amplifier outputs; bypass the internal PGA" OFF)
-set(AG_CSA_V_PER_A "0.15f" CACHE STRING "External amplifier gain at the ADC pin in V/A (DRV8316: 0.15, 0.3, 0.6 or 1.2)")
+# Current sensing: the driver supplies amplified signals itself (DRV8316 SOA/SOB/SOC on A0/A1/A2).
+set(AG_CSA_V_PER_A "0.15f" CACHE STRING "Amplifier gain at the ADC pin in V/A (DRV8316: 0.15, 0.3, 0.6 or 1.2)")
 # DRV8316 measured on the bench (2026-11-22): the output of the phase that sources current into the motor rises.
 set(AG_CSA_POLARITY "1.0f" CACHE STRING "+1.0f if the amplifier output rises for current flowing into the motor (DRV8316), else -1.0f")
 option(AG_SENSE_SWAP_VW "Current signal of phase V is on A2 and of phase W on A1" OFF)
-
-# Drivers with one PWM input per phase (DRV8316 in 3x mode, SimpleFOCMini): only the high-side signals are routed.
-option(AG_PWM_3X "BLDC driver takes three PWM signals; leave the low-side PWM pins unconfigured" OFF)
 
 # Motor data set compiled into the defaults. "" = generic placeholders; "2804" = 2804 gimbal motor (7 pole pairs).
 set(AG_MOTOR_PROFILE "" CACHE STRING "Motor profile for the defaults: empty or 2804")
@@ -46,17 +36,13 @@ set(AG_MECHANISM "" CACHE STRING "Mechanism preset: empty (bare motor) or finger
 set(AG_MECH_CLOSING_DIR "" CACHE STRING "+1 or -1: motor direction that closes (empty = +1)")
 
 # Reference shaft encoder for validating the sensorless estimates (never used for control).
-option(AG_ENCODER_AS5600 "Read an AS5600 over I2C on the Arduino SDA/SCL pins (P101/P100) as ground truth" OFF)
-# Incremental A/B encoder on the same two pins (A = P101, B = P100), decoded by GPT5. Value = edge counts per
-# mechanical revolution (4 x lines); 0 = not fitted. Takes precedence over AG_ENCODER_AS5600.
+# Incremental A/B encoder on the Arduino SDA/SCL pins (A = P101, B = P100), decoded by GPT5. Value = edge counts
+# per mechanical revolution (4 x lines); 0 = not fitted.
 set(AG_ENCODER_QUAD_CPR "0" CACHE STRING "Quadrature reference encoder: counts per revolution (0 = none)")
 
 # One switch for the bench set-up of 2026-11: SimpleFOCMini v2 (DRV8316, 3x PWM, 150 mV/A, VCC/11) + 2804 motor.
-option(AG_BOARD_SIMPLEFOC_MINI_V2 "Preset: BLDC on a SimpleFOCMini v2 with the 2804 gimbal motor" OFF)
+option(AG_BOARD_SIMPLEFOC_MINI_V2 "Preset: SimpleFOCMini v2 with the 2804 gimbal motor" OFF)
 if(AG_BOARD_SIMPLEFOC_MINI_V2)
-    set(AG_DEFAULT_MOTOR_TYPE 1)
-    set(AG_SENSE_EXTERNAL_CSA ON)
-    set(AG_PWM_3X ON)
     # The encoder on the bench motor drives A/B quadrature on its "SDA/SCL" pins (found 2026-11-22).
     if(AG_ENCODER_QUAD_CPR STREQUAL "0")
         set(AG_ENCODER_QUAD_CPR "4096")
@@ -102,22 +88,12 @@ target_compile_definitions(adaptivegrip.elf PRIVATE
     _RA_CORE=CM33
     _RA_ORDINAL=1
     AG_TARGET_RA6T3
-    AG_DEFAULT_MOTOR_TYPE=${AG_DEFAULT_MOTOR_TYPE}
-    AG_VBUS_DIVIDER_RATIO=${AG_VBUS_DIVIDER_RATIO})
+    AG_VBUS_DIVIDER_RATIO=${AG_VBUS_DIVIDER_RATIO}
+    AG_CFG_CSA_V_PER_A=${AG_CSA_V_PER_A}
+    AG_CFG_SENSE_POLARITY=${AG_CSA_POLARITY})
 
-if(AG_SENSE_EXTERNAL_CSA)
-    target_compile_definitions(adaptivegrip.elf PRIVATE
-        AG_SENSE_EXTERNAL_CSA=1
-        AG_CFG_CSA_V_PER_A=${AG_CSA_V_PER_A}
-        AG_CFG_SENSE_POLARITY=${AG_CSA_POLARITY})
-endif()
-if(AG_PWM_3X)
-    target_compile_definitions(adaptivegrip.elf PRIVATE AG_PWM_3X=1)
-endif()
 if(NOT AG_ENCODER_QUAD_CPR STREQUAL "0")
     target_compile_definitions(adaptivegrip.elf PRIVATE AG_ENCODER_QUAD_CPR=${AG_ENCODER_QUAD_CPR})
-elseif(AG_ENCODER_AS5600)
-    target_compile_definitions(adaptivegrip.elf PRIVATE AG_ENCODER_AS5600=1)
 endif()
 if(AG_SENSE_SWAP_VW)
     target_compile_definitions(adaptivegrip.elf PRIVATE AG_SENSE_SWAP_VW=1)

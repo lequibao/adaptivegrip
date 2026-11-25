@@ -1,12 +1,9 @@
 /**
  * @file foc.h
- * @brief d/q current regulation shared by the 3-phase (BLDC) and 2-phase (stepper) paths.
+ * @brief d/q current regulation.
  *
  * Chain: phase currents -> Clarke -> Park(theta) -> PI(d), PI(q) with cross-coupling feed-forward ->
  *        voltage-vector limit -> inverse Park -> alpha/beta voltages (the power stage turns them into duties).
- *
- * For the stepper the alpha/beta currents are the phase currents themselves (two orthogonal windings), so
- * Clarke is the identity; the same regulator structure applies (brief section 10).
  */
 #ifndef AG_FOC_H
 #define AG_FOC_H
@@ -23,7 +20,6 @@ typedef struct
 {
     const ag_config_t *cfg;
     float    dt;
-    bool     two_phase;
     ag_pi_t  pi_d;
     ag_pi_t  pi_q;
     float    v_limit;        /**< Max |v_dq| (V), set per period from vbus. */

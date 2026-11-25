@@ -1,7 +1,7 @@
 /**
  * @file sim_motor.h
- * @brief Host-side plant model: PMSM (3-phase) or hybrid stepper (2-phase PMSM) electrical and mechanical
- *        dynamics, an object spring the finger pushes into, an open-side hard stop, and the ADC/shunt chain.
+ * @brief Host-side plant model: electrical and mechanical dynamics of a three-phase PMSM, an object spring the
+ *        finger pushes into, an open-side hard stop, and the current-sense and ADC chain.
  *
  * Used by the host HAL to close the loop around the real firmware core so that the whole control chain
  * (current loops, synchronous drive, observers, contact detection, compliance probe, state machine) can be
@@ -27,13 +27,12 @@ typedef struct
     float L;
     float lambda;           /**< Flux linkage (Wb). */
     float pole_pairs;
-    bool  two_phase;
     float vbus;
     /* mechanical */
     float J;                /**< kg m^2 */
     float B;                /**< viscous, Nm s/rad */
     float coulomb;          /**< Nm */
-    float detent_nm;        /**< Stepper detent torque amplitude (0 = off). */
+    float detent_nm;        /**< Detent torque amplitude, four periods per electrical turn (0 = off). */
     /* environment */
     float closing_direction;
     bool  object_present;
@@ -72,8 +71,21 @@ typedef struct
 
 /** Default parameters consistent with the configuration (R, L, pole pairs; lambda derived from Kt or a typical value). */
 void Sim_DefaultParams(sim_params_t *p, const ag_config_t *cfg);
+/**
+ * The motor the simulated grip scenarios are written for: 50 pole pairs, 1.33 ohm, 2 mH, strongly synchronised
+ * (damping gain 300), approached at 3 rad/s. Call it on a configuration that holds the defaults, then set Kt
+ * (the scenarios use 0.165 Nm/A) and derive again. It is not the 2804 of the bench: that motor's back-EMF is
+ * too small for the standstill sensing some of these scenarios exercise.
+ *
+ * Until 2026-11-25 this was a simulated two-phase stepper with 2 ohm and 3 mH. A three-phase machine with the
+ * same Kt and pole pairs has 2/3 of the flux linkage per phase, so R and L are 2/3 of those too: currents,
+ * torques, time constants and every ratio of voltages are what they were.
+ */
+void Sim_ReferenceMotor(ag_config_t *cfg);
+/** Plant for that motor: Sim_DefaultParams plus its heavier rotor, its friction and its detent torque. */
+void Sim_ReferenceParams(sim_params_t *p, const ag_config_t *cfg);
 void Sim_Init(sim_motor_t *s, const ag_config_t *cfg, const sim_params_t *p);
-/** Advance one PWM period with the given half-bridge duties (3 for BLDC, 4 for stepper). */
+/** Advance one PWM period with the three half-bridge duties. */
 void Sim_Step(sim_motor_t *s, const float *duty, uint8_t count, float period_s, bool outputs_enabled);
 /** Produce the ADC frame the firmware would see for the present currents. */
 void Sim_AdcFrame(const sim_motor_t *s, ag_hal_adc_frame_t *frame, uint32_t timestamp_us);

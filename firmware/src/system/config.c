@@ -20,9 +20,8 @@ static void Config_CommonDefaults(ag_config_t *cfg)
     cfg->current_sense.shunt_resistance_ohm   = 0.100f;
     cfg->current_sense.shunt_power_rating_w   = 0.0f;   /* UNKNOWN: read the resistor rating, then set (e.g. 1.0 W). */
     cfg->current_sense.shunt_derating         = 0.5f;
-    /* RA6T3 internal PGA, pseudo-differential mode: Vout = G*(AN - PGAVSS) + AVCC/2, G = 2.333 accepts +/-0.4 V,
-     * i.e. +/-4 A through 100 mOhm straight into the ADC (~3.5 mA/LSB). Change both values if an external
-     * amplifier is used instead (docs/hardware.md). */
+    /* Generic chain for the host build: a 100 mOhm shunt behind an amplifier of gain 2.333 with its zero at
+     * mid-rail, i.e. +/-4 A into the ADC (~3.5 mA/LSB). The board build replaces it just below. */
     cfg->current_sense.amplifier_gain_v_per_v = 2.333f;
     cfg->current_sense.amplifier_offset_v     = 1.65f;
 #ifdef AG_CFG_CSA_V_PER_A
@@ -104,9 +103,9 @@ static void Config_CommonDefaults(ag_config_t *cfg)
     cfg->contact.confidence_threshold     = 0.7f;
 
     /* ---------------------------------------------------------------- grip behaviour (sections 14, 17, 19, 23) */
-    /* Grip currents are deliberately well above the detent/friction level of a small stepper (a NEMA17 at
-     * 0.4 A vector current has only ~4x its detent torque available). The unverified-motor cap still applies. */
-    cfg->grip.approach_speed_rad_s      = 3.0f;
+    /* Generic values for a motor nobody has measured; a motor profile below replaces most of them. The
+     * unverified-motor cap still applies. Few pole pairs mean a low electrical speed, hence the fast approach. */
+    cfg->grip.approach_speed_rad_s      = 8.0f;
     cfg->grip.approach_current_a        = 0.6f;
     cfg->grip.approach_accel_rad_s2     = 30.0f;
     cfg->grip.grip_current_min_a        = 0.6f;   /* = approach current: never unload the object after contact */
@@ -163,144 +162,114 @@ static void Config_CommonDefaults(ag_config_t *cfg)
     cfg->control.speed_ki               = 0.02f;
     cfg->control.observer_gamma         = 0.0f;   /* derived from flux linkage when 0 */
     cfg->control.pll_bandwidth_hz       = 40.0f;
-    cfg->control.sensorless_switch_speed_rad_s = 60.0f;  /* electrical */
+    cfg->control.sensorless_switch_speed_rad_s = 30.0f;  /* electrical */
     cfg->control.sensorless_switch_angle_tol_rad = 0.35f;
     cfg->control.sensorless_switch_time_ms = 100.0f;
     cfg->control.load_angle_filter_hz   = 50.0f;
-    cfg->control.sync_damping_gain      = 300.0f;  /* ~0.2 damping ratio for a bare NEMA17 rotor at 0.5 A */
+    cfg->control.sync_damping_gain      = 60.0f;   /* a light rotor with few pole pairs: low synchronising stiffness */
     cfg->control.contact_reflex_ms      = 6.0f;    /* stall path; the load-angle path counts 3x faster (2 ms) */
     cfg->control.align_current_a        = 0.3f;
     cfg->control.align_time_ms          = 300.0f;
-    cfg->control.stepper_microsteps     = 64u;
-    cfg->control.stepper_dq_control     = true;
     cfg->control.closed_loop_approach   = false;  /* observer runs as an estimator; speed loop stays open */
     cfg->control.observer_in_sync_drive = true;
 }
 
-void Config_LoadDefaults(ag_config_t *cfg, ag_motor_type_t motor_type)
+void Config_LoadDefaults(ag_config_t *cfg)
 {
     Config_CommonDefaults(cfg);
-    cfg->motor_type    = motor_type;
     cfg->feedback_mode = AG_FEEDBACK_OPEN_LOOP;
 
     cfg->motor.params_verified = false;
     cfg->motor.rl_measured     = false;
     cfg->motor.flux_linkage_wb = 0.0f;   /* derived from Kt */
 
-    if (motor_type == AG_MOTOR_TYPE_STEPPER_BIPOLAR)
-    {
-        /* Placeholders of the NEMA17 1.8 degree class, flagged UNKNOWN until measured (docs/bringup.md, `ident`). */
-        cfg->motor.phase_resistance_ohm   = 2.0f;    /* UNKNOWN */
-        cfg->motor.phase_inductance_h     = 3.0e-3f; /* UNKNOWN */
-        cfg->motor.phase_inductance_q_h   = 3.0e-3f;
-        cfg->motor.kt_nm_per_a            = 0.0f;    /* UNKNOWN: holding torque / rated current from the datasheet or test. */
-        cfg->motor.pole_pairs             = 50u;     /* 1.8 degree hybrid stepper = 50 rotor teeth (verify: 200 steps/rev). */
-        cfg->motor.rated_current_a        = 1.2f;    /* UNKNOWN: conservative (vector current, both phases) */
-        cfg->motor.max_current_a          = 1.5f;
-        cfg->motor.bemf_speed_floor_rad_s = 15.0f;   /* electrical rad/s; refined by Config_Derive when Kt is known. */
-        cfg->motor.bemf_speed_floor_base_rad_s = 15.0f;
-        cfg->motor.resistance_uncertainty      = 0.1f;
+    /* Placeholders of a small 12-24 V gimbal motor, flagged UNKNOWN until measured. */
+    cfg->motor.phase_resistance_ohm   = 1.0f;    /* UNKNOWN */
+    cfg->motor.phase_inductance_h     = 1.0e-3f; /* UNKNOWN */
+    cfg->motor.phase_inductance_q_h   = 1.0e-3f; /* UNKNOWN */
+    cfg->motor.kt_nm_per_a            = 0.0f;    /* UNKNOWN (Kt = 60/(2*pi*Kv*sqrt3)... see docs/bringup.md) */
+    cfg->motor.pole_pairs             = 7u;      /* UNKNOWN: count magnets / 2 */
+    cfg->motor.rated_current_a        = 1.0f;    /* UNKNOWN */
+    cfg->motor.max_current_a          = 1.5f;
+    cfg->motor.bemf_speed_floor_rad_s = 15.0f;   /* electrical rad/s; raised by Config_Derive when Kt is known */
+    cfg->motor.bemf_speed_floor_base_rad_s = 15.0f;
+    cfg->motor.resistance_uncertainty      = 0.1f;
 
-        cfg->current_sense.topology      = AG_SENSE_INLINE_BIDIRECTIONAL;
-        cfg->current_sense.channel_count = 2u;
-        cfg->control.stepper_dq_control  = true;
-    }
-    else
-    {
-        /* Placeholders of a small 12-24 V gimbal/BLDC class, flagged UNKNOWN until measured. */
-        cfg->motor.phase_resistance_ohm   = 1.0f;    /* UNKNOWN */
-        cfg->motor.phase_inductance_h     = 1.0e-3f; /* UNKNOWN */
-        cfg->motor.phase_inductance_q_h   = 1.0e-3f; /* UNKNOWN */
-        cfg->motor.kt_nm_per_a            = 0.0f;    /* UNKNOWN (Kt = 60/(2*pi*Kv*sqrt3)... see docs/bringup.md) */
-        cfg->motor.pole_pairs             = 7u;      /* UNKNOWN: count magnets / 2 */
-        cfg->motor.rated_current_a        = 1.0f;    /* UNKNOWN */
-        cfg->motor.max_current_a          = 1.5f;
-        cfg->motor.bemf_speed_floor_rad_s = 15.0f;   /* electrical rad/s; raised by Config_Derive when Kt is known */
-        cfg->motor.bemf_speed_floor_base_rad_s = 15.0f;
-        cfg->motor.resistance_uncertainty      = 0.1f;
-
-        cfg->current_sense.topology      = AG_SENSE_LOW_SIDE_PER_LEG;
-        cfg->current_sense.channel_count = 3u;
-        /* Few pole pairs -> low electrical speed: approach faster and hand over to the observer earlier. The
-         * synchronising stiffness is lower too, so the I/f damping gain is scaled down. */
-        cfg->grip.approach_speed_rad_s   = 8.0f;
-        cfg->control.sensorless_switch_speed_rad_s = 30.0f;
-        cfg->control.sync_damping_gain   = 60.0f;
+    cfg->current_sense.channel_count = 3u;
 
 #ifdef AG_CFG_MOTOR_PROFILE_2804
-        /* 2804 hollow-shaft gimbal motor with AS5600 (DFRobot FIT1034 class), datasheet values, NOT measured:
-         * 12N14P -> 7 pole pairs, "phase resistance" 2.3 ohm, "phase inductance" 0.86 mH, flux 0.0035 Wb, 220 KV,
-         * rated 0.4 A, maximum 1 A, about 0.03 Nm. Kt per amp of iq = 1.5 * p * flux = 0.0368 Nm/A, which agrees
-         * with (sqrt(3)/2) * 60 / (2 pi KV) = 0.0376. `ident` replaces R and L; params_verified stays false, so
-         * the 0.3 A cap rules until `verify_motor`. Every current below respects the 1 A maximum.
-         *
-         * Speeds: lambda * w_e must clear the resistive error (Config_Derive: w_e > 3 * 0.1 * R * I / lambda =
-         * 100 rad/s electrical = 14 rad/s mechanical at 0.3 A with the measured 3.9 ohm), hence much faster
-         * approach and homing than the generic defaults. Motor-side speeds this high only make sense behind a
-         * reduction; all of this is provisional until the mechanism exists. */
-        /* R and L as `ident` measured them on the bench through the DRV8316 (2026-11-22): 3.91 ohm, 1.08 mH.
-         * That resistance is what the controller sees, driver losses and dead time included; the datasheet
-         * says 2.3 ohm / 0.86 mH for the winding alone. */
-        cfg->motor.phase_resistance_ohm   = 3.9f;
-        cfg->motor.phase_inductance_h     = 1.08e-3f;
-        cfg->motor.phase_inductance_q_h   = 1.08e-3f;
-        /* Those two are measurements, so they count as measured from power-up (user decision 2026-11-22).
-         * Otherwise a board started from its button alone, with no `ident`, stays under the 0.3 A cap for
-         * unknown motors and holds every object at 0.3 A whatever its class. `ident` still replaces them. */
-        cfg->motor.rl_measured            = true;
-        /* The closed loop is not used with this motor, and the current-loop interrupt has no time to spare
-         * on the RA6T3 (37.5 us of 50 with the observer, stage idle, at -O2 [bench 2026-11-24]). */
-        cfg->control.observer_in_sync_drive = false;
-        /* ...and known to better than the generic 10 %: voltage against current at standstill is a straight
-         * line of 3.93 ohm with 36 mV of offset (2026-11-22), and nine minutes at 0.5 A add 5 to 7 %. With 5 %
-         * the estimator works from 100 rad/s electrical at 0.6 A instead of 200, which a mechanism with
-         * friction needs: the screw vise tried first took 0.5 to 0.6 A to move at all (2026-11-24). */
-        cfg->motor.resistance_uncertainty = 0.05f;
-        cfg->motor.kt_nm_per_a            = 0.0368f;
-        cfg->motor.pole_pairs             = 7u;
-        cfg->motor.rated_current_a        = 0.4f;
-        cfg->motor.max_current_a          = 1.0f;
+    /* 2804 hollow-shaft gimbal motor with AS5600 (DFRobot FIT1034 class), datasheet values, NOT measured:
+     * 12N14P -> 7 pole pairs, "phase resistance" 2.3 ohm, "phase inductance" 0.86 mH, flux 0.0035 Wb, 220 KV,
+     * rated 0.4 A, maximum 1 A, about 0.03 Nm. Kt per amp of iq = 1.5 * p * flux = 0.0368 Nm/A, which agrees
+     * with (sqrt(3)/2) * 60 / (2 pi KV) = 0.0376. `ident` replaces R and L; params_verified stays false, so
+     * the 0.3 A cap rules until `verify_motor`. Every current below respects the 1 A maximum.
+     *
+     * Speeds: lambda * w_e must clear the resistive error (Config_Derive: w_e > 3 * 0.1 * R * I / lambda =
+     * 100 rad/s electrical = 14 rad/s mechanical at 0.3 A with the measured 3.9 ohm), hence much faster
+     * approach and homing than the generic defaults. Motor-side speeds this high only make sense behind a
+     * reduction; all of this is provisional until the mechanism exists. */
+    /* R and L as `ident` measured them on the bench through the DRV8316 (2026-11-22): 3.91 ohm, 1.08 mH.
+     * That resistance is what the controller sees, driver losses and dead time included; the datasheet
+     * says 2.3 ohm / 0.86 mH for the winding alone. */
+    cfg->motor.phase_resistance_ohm   = 3.9f;
+    cfg->motor.phase_inductance_h     = 1.08e-3f;
+    cfg->motor.phase_inductance_q_h   = 1.08e-3f;
+    /* Those two are measurements, so they count as measured from power-up (user decision 2026-11-22).
+     * Otherwise a board started from its button alone, with no `ident`, stays under the 0.3 A cap for
+     * unknown motors and holds every object at 0.3 A whatever its class. `ident` still replaces them. */
+    cfg->motor.rl_measured            = true;
+    /* The closed loop is not used with this motor, and the current-loop interrupt has no time to spare
+     * on the RA6T3 (37.5 us of 50 with the observer, stage idle, at -O2 [bench 2026-11-24]). */
+    cfg->control.observer_in_sync_drive = false;
+    /* ...and known to better than the generic 10 %: voltage against current at standstill is a straight
+     * line of 3.93 ohm with 36 mV of offset (2026-11-22), and nine minutes at 0.5 A add 5 to 7 %. With 5 %
+     * the estimator works from 100 rad/s electrical at 0.6 A instead of 200, which a mechanism with
+     * friction needs: the screw vise tried first took 0.5 to 0.6 A to move at all (2026-11-24). */
+    cfg->motor.resistance_uncertainty = 0.05f;
+    cfg->motor.kt_nm_per_a            = 0.0368f;
+    cfg->motor.pole_pairs             = 7u;
+    cfg->motor.rated_current_a        = 0.4f;
+    cfg->motor.max_current_a          = 1.0f;
 
-        cfg->limits.max_phase_current_a   = 1.0f;
-        cfg->limits.max_iq_a              = 1.0f;
-        cfg->limits.max_rms_current_a     = 0.8f;   /* ceiling for short grips; rated continuous is 0.4 A */
-        /* A grip may be held for ten minutes before the firmware gives up with a fault and releases (the
-         * generic two minutes end a demonstration in mid-sentence; user decision 2026-11-22). The hold currents
-         * are 0.3 to 0.5 A against 0.4 A rated continuous and 1 A maximum. On a screw, which holds by itself,
-         * cutting the current after a few seconds would be the better answer. */
-        cfg->limits.max_grip_time_s       = 600.0f;
-        /* ...and after half a minute a hold comes down to the rated current. Measured 2026-11-22: 0.5 A warms
-         * the winding by 13 to 18 K in nine minutes, 0.8 A would settle 45 to 65 K up. */
-        cfg->grip.energise_before_move    = true;
-        cfg->grip.hold_relax_s            = 30.0f;
-        cfg->grip.hold_relax_current_a    = 0.4f;
-        cfg->current_sense.max_phase_current_a = 1.0f;
+    cfg->limits.max_phase_current_a   = 1.0f;
+    cfg->limits.max_iq_a              = 1.0f;
+    cfg->limits.max_rms_current_a     = 0.8f;   /* ceiling for short grips; rated continuous is 0.4 A */
+    /* A grip may be held for ten minutes before the firmware gives up with a fault and releases (the
+     * generic two minutes end a demonstration in mid-sentence; user decision 2026-11-22). The hold currents
+     * are 0.3 to 0.5 A against 0.4 A rated continuous and 1 A maximum. On a screw, which holds by itself,
+     * cutting the current after a few seconds would be the better answer. */
+    cfg->limits.max_grip_time_s       = 600.0f;
+    /* ...and after half a minute a hold comes down to the rated current. Measured 2026-11-22: 0.5 A warms
+     * the winding by 13 to 18 K in nine minutes, 0.8 A would settle 45 to 65 K up. */
+    cfg->grip.energise_before_move    = true;
+    cfg->grip.hold_relax_s            = 30.0f;
+    cfg->grip.hold_relax_current_a    = 0.4f;
+    cfg->current_sense.max_phase_current_a = 1.0f;
 
-        cfg->grip.approach_speed_rad_s    = 20.0f;
-        cfg->grip.approach_current_a      = 0.30f;
-        cfg->grip.grip_current_min_a      = 0.30f;
-        cfg->grip.grip_current_max_a      = 0.80f;
-        cfg->grip.hold_current_soft_a     = 0.30f;
-        cfg->grip.hold_current_medium_a   = 0.40f;
-        cfg->grip.hold_current_rigid_a    = 0.50f;
-        cfg->grip.hold_current_unknown_a  = 0.35f;
-        cfg->grip.compliance_probe_delta_a= 0.15f;
-        cfg->grip.homing_current_a        = 0.25f;
-        cfg->grip.homing_speed_rad_s      = 16.0f;
-        cfg->grip.release_speed_rad_s     = 20.0f;
-        cfg->grip.idle_current_a          = 0.10f;
-        cfg->control.align_current_a      = 0.25f;
-        /* Bench finding 2026-11-22: with 3.5 mWb of flux the standstill tracker is fooled by the driver's
-         * voltage error (field stepped nine electrical turns past a rotor held still). So: stop on contact,
-         * hold, and judge the object from the load rise during the approach. Thresholds are in motor rad of
-         * object travel per amp and are placeholders until measured on the mechanism. */
-        cfg->grip.hold_after_contact         = true;
-        cfg->grip.compliance_probe_enabled   = false;
-        cfg->grip.dynamic_compliance_enabled = true;
-        cfg->grip.compliance_soft_threshold  = 10.0f;
-        cfg->grip.compliance_rigid_threshold = 3.0f;
+    cfg->grip.approach_speed_rad_s    = 20.0f;
+    cfg->grip.approach_current_a      = 0.30f;
+    cfg->grip.grip_current_min_a      = 0.30f;
+    cfg->grip.grip_current_max_a      = 0.80f;
+    cfg->grip.hold_current_soft_a     = 0.30f;
+    cfg->grip.hold_current_medium_a   = 0.40f;
+    cfg->grip.hold_current_rigid_a    = 0.50f;
+    cfg->grip.hold_current_unknown_a  = 0.35f;
+    cfg->grip.compliance_probe_delta_a= 0.15f;
+    cfg->grip.homing_current_a        = 0.25f;
+    cfg->grip.homing_speed_rad_s      = 16.0f;
+    cfg->grip.release_speed_rad_s     = 20.0f;
+    cfg->grip.idle_current_a          = 0.10f;
+    cfg->control.align_current_a      = 0.25f;
+    /* Bench finding 2026-11-22: with 3.5 mWb of flux the standstill tracker is fooled by the driver's
+     * voltage error (field stepped nine electrical turns past a rotor held still). So: stop on contact,
+     * hold, and judge the object from the load rise during the approach. Thresholds are in motor rad of
+     * object travel per amp and are placeholders until measured on the mechanism. */
+    cfg->grip.hold_after_contact         = true;
+    cfg->grip.compliance_probe_enabled   = false;
+    cfg->grip.dynamic_compliance_enabled = true;
+    cfg->grip.compliance_soft_threshold  = 10.0f;
+    cfg->grip.compliance_rigid_threshold = 3.0f;
 #endif
-    }
 
     /* The mechanism, when the build names it (parameters are not stored, so a board that has to work from its
      * button alone after power-up needs them compiled in). AG_CFG_MECH_RATIO: plain motor-to-finger ratio, also
@@ -386,20 +355,10 @@ float Config_ShuntCurrentLimitA(const ag_current_sense_cfg_t *cs)
 
 void Config_Derive(ag_config_t *cfg)
 {
-    /* Flux linkage from Kt.
-     *   BLDC (3-phase, amplitude-invariant dq):   T = 1.5 * p * lambda * iq       -> lambda = Kt / (1.5 p)
-     *   Stepper (2-phase, currents are alpha/beta): T = N_r * lambda * I * sin(delta) -> lambda = Kt / N_r
-     */
+    /* Flux linkage from Kt (3-phase, amplitude-invariant dq): T = 1.5 * p * lambda * iq -> lambda = Kt / (1.5 p). */
     if ((cfg->motor.flux_linkage_wb <= 0.0f) && (cfg->motor.kt_nm_per_a > 0.0f) && (cfg->motor.pole_pairs > 0u))
     {
-        if (cfg->motor_type == AG_MOTOR_TYPE_BLDC)
-        {
-            cfg->motor.flux_linkage_wb = cfg->motor.kt_nm_per_a / (1.5f * (float) cfg->motor.pole_pairs);
-        }
-        else
-        {
-            cfg->motor.flux_linkage_wb = cfg->motor.kt_nm_per_a / (float) cfg->motor.pole_pairs;
-        }
+        cfg->motor.flux_linkage_wb = cfg->motor.kt_nm_per_a / (1.5f * (float) cfg->motor.pole_pairs);
     }
 
     /* Back-EMF speed floor: where lambda*omega_e equals roughly 3x the resistive voltage uncertainty (10 % of R*I). */
@@ -498,11 +457,6 @@ uint32_t Config_Validate(const ag_config_t *cfg, uint32_t *unknowns)
         *unknowns = unk;
     }
     return faults;
-}
-
-const char *Config_MotorTypeName(ag_motor_type_t t)
-{
-    return (t == AG_MOTOR_TYPE_BLDC) ? "bldc" : "stepper";
 }
 
 const char *Config_UnknownName(ag_unknown_t u)

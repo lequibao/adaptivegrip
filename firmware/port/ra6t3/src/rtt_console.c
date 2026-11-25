@@ -91,6 +91,18 @@ size_t Rtt_Write(const uint8_t *data, size_t len)
     return len;
 }
 
+size_t Rtt_WriteFree(void)
+{
+    const rtt_ring_t *ring = &_SEGGER_RTT.up[0];
+    uint32_t wr = ring->wr_off;
+    uint32_t rd = ring->rd_off;
+    if (rd >= ring->size)
+    {
+        return 0u;
+    }
+    return (rd > wr) ? (rd - wr - 1u) : (ring->size - 1u - wr + rd);
+}
+
 size_t Rtt_Read(uint8_t *data, size_t len)
 {
     rtt_ring_t *ring = &_SEGGER_RTT.down[0];

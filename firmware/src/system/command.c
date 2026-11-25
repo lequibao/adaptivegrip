@@ -111,7 +111,7 @@ static void Command_Status(command_t *c)
     const motor_state_t    *ms = Gripper_MotorState(c->gripper);
 
     Fmt_Str(&f, "ok state=");        Fmt_Str(&f, Gripper_StateName(gs->state));
-    Fmt_Str(&f, " motor=");          Fmt_Str(&f, Config_MotorTypeName(c->cfg->motor_type));
+    Fmt_Str(&f, " motor=bldc");
     Fmt_Str(&f, " homed=");          Fmt_UInt(&f, gs->homed ? 1u : 0u);
     Fmt_Str(&f, " trusted=");        Fmt_UInt(&f, gs->position_trusted ? 1u : 0u);
     Fmt_Str(&f, " finger_cmd=");     Fmt_Float(&f, gs->finger_angle_cmd_rad, 4);

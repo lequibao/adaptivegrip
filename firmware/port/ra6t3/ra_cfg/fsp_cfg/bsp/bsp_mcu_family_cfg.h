@@ -81,7 +81,7 @@ extern "C" {
             (((0 > 0) ? 0U : 1U) << 18) /* SPI1 */ | \
             (((0 > 0) ? 0U : 1U) << 19) /* SPI0 */ | \
             (((0 > 0) ? 0U : 1U) << 22) /* SCI9 */ | \
-            (((1 > 0) ? 0U : 1U) << 31) /* SCI0 */ | \
+            (((0 > 0) ? 0U : 1U) << 31) /* SCI0 */ | \
             0x7FB3F7EF) /* Unused */
 #endif
 #ifndef BSP_TZ_CFG_PSARC

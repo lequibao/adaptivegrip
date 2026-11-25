@@ -8,7 +8,6 @@ void FOC_Init(foc_t *f, const ag_config_t *cfg, float dt)
 {
     f->cfg       = cfg;
     f->dt        = dt;
-    f->two_phase = (cfg->motor_type == AG_MOTOR_TYPE_STEPPER_BIPOLAR);
     f->v_limit   = 1.0f;
     AG_PI_Init(&f->pi_d, cfg->control.current_kp, cfg->control.current_ki, -1.0f, 1.0f, dt);
     AG_PI_Init(&f->pi_q, cfg->control.current_kp, cfg->control.current_ki, -1.0f, 1.0f, dt);
@@ -36,20 +35,10 @@ void FOC_SetGains(foc_t *f, float kp, float ki)
     f->pi_q.ki = ki;
 }
 
-static ag_vec2_t FOC_Clarke(const foc_t *f, const ag_phase_currents_t *i)
-{
-    if (f->two_phase)
-    {
-        ag_vec2_t ab = { i->a, i->b };
-        return ab;
-    }
-    return AG_Clarke3(i);
-}
-
 ag_vec2_t FOC_Update(foc_t *f, const ag_phase_currents_t *i, float theta, float id_ref, float iq_ref, float omega_e, float v_max)
 {
     AG_SinCos(theta, &f->sin_t, &f->cos_t);
-    f->i_ab = FOC_Clarke(f, i);
+    f->i_ab = AG_Clarke3(i);
     f->i_dq = AG_Park(f->i_ab, f->sin_t, f->cos_t);
 
     f->v_limit = v_max;
@@ -86,7 +75,7 @@ ag_vec2_t FOC_Update(foc_t *f, const ag_phase_currents_t *i, float theta, float 
 ag_vec2_t FOC_OpenLoopVoltage(foc_t *f, const ag_phase_currents_t *i, float theta, float vd, float vq)
 {
     AG_SinCos(theta, &f->sin_t, &f->cos_t);
-    f->i_ab = FOC_Clarke(f, i);
+    f->i_ab = AG_Clarke3(i);
     f->i_dq = AG_Park(f->i_ab, f->sin_t, f->cos_t);
     f->v_dq.x = vd;
     f->v_dq.y = vq;

@@ -1,7 +1,7 @@
 /**
  * @file motor_load.h
  * @brief Motor-as-sensor: load angle, back-EMF ratio (stall metric), torque and relative load from electrical
- *        quantities only. Shared by the stepper (2-phase) and BLDC (3-phase) paths.
+ *        quantities only.
  *
  * Voltage model in the commanded rotating frame (angle theta_cmd, speed omega_cmd):
  *
@@ -18,7 +18,7 @@
  * rotor is synchronous and falls to 0 when it stalls: this is the primary stall / contact indicator while moving.
  *
  * Torque with the current vector on the commanded axis (magnitude I):
- *     T = Kt * I * sin(delta)              Kt = 1.5 p lambda (BLDC)   or   N_r lambda (stepper)
+ *     T = Kt * I * sin(delta)              Kt = 1.5 p lambda
  *
  * Limits (brief section 9/11): the estimate is meaningless below the back-EMF speed floor; load_angle_valid and
  * contact_confidence reflect that. At standstill the caller must fall back to a position-based or observer-based

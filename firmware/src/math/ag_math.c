@@ -221,17 +221,6 @@ ag_vec2_t AG_LimitVoltageVector(ag_vec2_t v, float vbus, float max_modulation)
     return v;
 }
 
-void AG_HBridgeDuties(float v_phase, float vbus, float duty_min, float duty_max, float *duty_leg1, float *duty_leg2)
-{
-    if (vbus < 1.0f)
-    {
-        vbus = 1.0f;
-    }
-    float x = 0.5f * v_phase / vbus;
-    *duty_leg1 = AG_Clamp(0.5f + x, duty_min, duty_max);
-    *duty_leg2 = AG_Clamp(0.5f - x, duty_min, duty_max);
-}
-
 /* ------------------------------------------------------------------------------------------------ motion profile */
 
 void AG_Profile_Init(ag_profile_t *p, float pos, float vmax, float amax, float dt)

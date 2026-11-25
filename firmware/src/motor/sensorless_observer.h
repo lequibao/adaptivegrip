@@ -1,8 +1,7 @@
 /**
  * @file sensorless_observer.h
  * @brief Rotor-flux observer (Ortega et al. nonlinear observer, as used by VESC) with a PLL for angle and speed,
- *        plus explicit lock/confidence logic. Works for the 3-phase BLDC (alpha/beta from Clarke) and for the
- *        2-phase stepper (alpha/beta = phase quantities).
+ *        plus explicit lock/confidence logic, on the alpha/beta quantities.
  *
  * Stator flux estimate x = (x1, x2):
  *     x_dot = v_ab - R i_ab + gamma/2 * (x - L i_ab) * (lambda^2 - |x - L i_ab|^2)

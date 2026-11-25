@@ -21,13 +21,12 @@ typedef struct
     float    shunt_resistance_ohm;   /**< 0.100 ohm as supplied. */
     float    shunt_power_rating_w;   /**< Resistor rating from its datasheet (UNKNOWN until read off the part). */
     float    shunt_derating;         /**< Fraction of rating allowed continuously (0.5 = 50 %). */
-    float    amplifier_gain_v_per_v; /**< External CSA or internal PGA gain. 1.0 = shunt straight into ADC. */
+    float    amplifier_gain_v_per_v; /**< Gain of the current-sense amplifier. 1.0 = shunt straight into ADC. */
     float    amplifier_offset_v;     /**< Output voltage at zero current (mid-rail for bidirectional CSAs). */
     float    adc_reference_v;        /**< VREFH0, 3.3 V on FPB-RA6T3 (AVCC0). */
     uint16_t adc_full_scale;         /**< 4095 for 12-bit. */
     float    max_phase_current_a;    /**< Absolute software trip level. */
-    ag_sense_topology_t topology;
-    uint8_t  channel_count;          /**< 3 for BLDC (U,V,W), 2 or 4 for stepper depending on topology. */
+    uint8_t  channel_count;          /**< 3: phases U, V, W. */
     uint16_t offset_cal_samples;     /**< Samples averaged for zero-current offset calibration. */
     float    offset_cal_tolerance_a; /**< Max |offset| accepted after calibration before AG_FAULT_OFFSET_CAL. */
     bool     offset_cal_stage_on;    /**< Calibrate with the stage enabled at zero voltage (50 % duty everywhere).
@@ -44,12 +43,12 @@ typedef struct
 {
     bool     params_verified;        /**< Set true only after the values below were measured or read from a datasheet. */
     bool     rl_measured;            /**< Set by the on-target identification routine when R and L were measured. */
-    float    phase_resistance_ohm;   /**< Line-to-neutral (BLDC) or per winding (stepper). */
-    float    phase_inductance_h;     /**< Ld (BLDC) or per winding (stepper). */
+    float    phase_resistance_ohm;   /**< Line-to-neutral. */
+    float    phase_inductance_h;     /**< Ld. */
     float    phase_inductance_q_h;   /**< Lq for BLDC (set equal to Ld for a surface magnet motor). */
-    float    kt_nm_per_a;            /**< Torque constant. BLDC: Nm per A of iq. Stepper: holding torque / rated current. */
+    float    kt_nm_per_a;            /**< Torque constant: Nm per A of iq. */
     float    flux_linkage_wb;        /**< PM flux linkage. Derived from Kt when 0 (see Config_Derive()). */
-    uint8_t  pole_pairs;             /**< BLDC pole pairs. Stepper: rotor tooth count (50 for a 1.8 degree motor). */
+    uint8_t  pole_pairs;             /**< Pole pairs. */
     float    rated_current_a;        /**< Continuous winding/phase current rating. */
     float    max_current_a;          /**< Peak allowed by motor (not by shunt - see limits). */
     float    bemf_speed_floor_rad_s; /**< Electrical speed below which back-EMF estimates are not trusted
@@ -203,9 +202,7 @@ typedef struct
     float contact_reflex_ms;         /**< Fast-loop debounce before the field is frozen on contact (motor layer). */
     float align_current_a;
     float align_time_ms;
-    uint16_t stepper_microsteps;     /**< Micro-steps per full step for the step planner (ref. only; angle is continuous). */
-    bool  stepper_dq_control;        /**< true: current PI in the rotating commanded frame; false: per-phase PI. */
-    bool  closed_loop_approach;      /**< BLDC: let the sensorless closed loop take over during APPROACH (experimental). */
+    bool  closed_loop_approach;      /**< Let the sensorless closed loop take over during APPROACH (experimental). */
     bool  observer_in_sync_drive;    /**< Keep the flux observer running in the synchronous drive although the
                                           closed loop may not take over, so that its angle is there for
                                           telemetry and it is locked the moment the handover is allowed.
@@ -215,7 +212,6 @@ typedef struct
 /** The one configuration object. */
 typedef struct
 {
-    ag_motor_type_t        motor_type;
     ag_feedback_mode_t     feedback_mode;
     ag_current_sense_cfg_t current_sense;
     ag_motor_params_t      motor;
@@ -241,7 +237,7 @@ typedef enum
 } ag_unknown_t;
 
 /** Fill @p cfg with the documented bring-up defaults for the given motor type. */
-void     Config_LoadDefaults(ag_config_t *cfg, ag_motor_type_t motor_type);
+void     Config_LoadDefaults(ag_config_t *cfg);
 
 /** Derive dependent values (flux linkage from Kt, PI gains from R/L, limits from shunt rating). Call after edits. */
 void     Config_Derive(ag_config_t *cfg);
@@ -260,7 +256,6 @@ float    Config_ShuntCurrentLimitA(const ag_current_sense_cfg_t *cs);
 void     Config_SetGearedFinger(ag_config_t *cfg, float ratio, float pad_radius_m, float swing_rad, float efficiency);
 
 /** Human readable name helpers (telemetry, command responses). */
-const char *Config_MotorTypeName(ag_motor_type_t t);
 const char *Config_UnknownName(ag_unknown_t u);
 
 #ifdef __cplusplus

@@ -32,7 +32,7 @@ void HostHal_AttachSim(sim_motor_t *sim) { s_sim = sim; }
 bool AG_HAL_Init(const ag_hal_init_t *init)
 {
     s_init = *init;
-    s_duty_count = (init->topology == AG_HAL_PWM_THREE_PHASE) ? 3u : 4u;
+    s_duty_count = 3u;
     for (uint8_t i = 0; i < AG_HAL_MAX_PWM_OUTPUTS; i++) { s_duty[i] = 0.5f; }
     s_enabled = false;
     s_killed  = false;

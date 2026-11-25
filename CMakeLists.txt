@@ -13,21 +13,13 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
-option(AG_MOTOR_BLDC "Build for the 3-phase BLDC path instead of the bipolar stepper" OFF)
 set(AG_VBUS_DIVIDER_RATIO "0.0f" CACHE STRING "Bus-voltage divider ratio (0 = none wired)")
-
-if(AG_MOTOR_BLDC)
-    set(AG_DEFAULT_MOTOR_TYPE 1)
-else()
-    set(AG_DEFAULT_MOTOR_TYPE 0)
-endif()
 
 file(GLOB_RECURSE AG_CORE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/firmware/src/*.c)
 
 add_library(ag_core STATIC ${AG_CORE_SOURCES})
 target_include_directories(ag_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/firmware/src)
 target_compile_definitions(ag_core PUBLIC
-    AG_DEFAULT_MOTOR_TYPE=${AG_DEFAULT_MOTOR_TYPE}
     AG_VBUS_DIVIDER_RATIO=${AG_VBUS_DIVIDER_RATIO})
 
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")

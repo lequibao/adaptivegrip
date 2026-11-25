@@ -33,9 +33,11 @@ static void MotorIsr(const ag_hal_adc_frame_t *frame, void *ctx)
 }
 static void TickIsr(void *ctx) { (void) ctx; Motor_Tick(&s_motor); }
 
-static void Setup(ag_motor_type_t type, float kt)
+/* @p reference: the simulation's 50-pole-pair reference motor; otherwise the generic light 7-pole-pair one. */
+static void Setup(bool reference, float kt)
 {
-    Config_LoadDefaults(&s_cfg, type);
+    Config_LoadDefaults(&s_cfg);
+    if (reference) { Sim_ReferenceMotor(&s_cfg); }
     s_cfg.motor.kt_nm_per_a = kt;
     s_cfg.motor.params_verified = true;
     s_cfg.motor.flux_linkage_wb = 0.0f;
@@ -46,7 +48,7 @@ static void Setup(ag_motor_type_t type, float kt)
     CHECK(Config_Validate(&s_cfg, &unk) == 0u);
 
     sim_params_t p;
-    Sim_DefaultParams(&p, &s_cfg);
+    if (reference) { Sim_ReferenceParams(&p, &s_cfg); } else { Sim_DefaultParams(&p, &s_cfg); }
     p.object_present = false;
     p.stop_present   = false;
     Sim_Init(&s_sim, &s_cfg, &p);
@@ -57,7 +59,6 @@ static void Setup(ag_motor_type_t type, float kt)
 
     ag_hal_init_t hal;
     memset(&hal, 0, sizeof(hal));
-    hal.topology = (type == AG_MOTOR_TYPE_BLDC) ? AG_HAL_PWM_THREE_PHASE : AG_HAL_PWM_DUAL_HBRIDGE;
     hal.pwm_frequency_hz = s_cfg.rates.pwm_frequency_hz;
     hal.current_loop_divider = 1u;
     hal.sense_channel_count = s_cfg.current_sense.channel_count;
@@ -85,9 +86,9 @@ static void Measure(uint32_t ms, float *mean_speed, float *max_delta)
     *max_delta  = dmax;
 }
 
-static void StepperTests(void)
+static void ReferenceMotorTests(void)
 {
-    Setup(AG_MOTOR_TYPE_STEPPER_BIPOLAR, 0.165f);
+    Setup(true, 0.165f);
 
     Motor_Enable(&s_motor);
     HostHal_RunMs(100);
@@ -179,7 +180,7 @@ static void StepperTests(void)
 
 static void BldcTests(void)
 {
-    Setup(AG_MOTOR_TYPE_BLDC, 0.105f);   /* 7 pp -> lambda = 10 mWb */
+    Setup(false, 0.105f);   /* 7 pp -> lambda = 10 mWb */
     s_cfg.feedback_mode = AG_FEEDBACK_SENSORLESS;
     Observer_Init(&s_motor.obs, &s_cfg, s_motor.dt_isr);
     CHECK(s_motor.obs.enabled);
@@ -251,7 +252,7 @@ static void BldcTests(void)
 /* Drivers with their own current-sense amplifiers (DRV8316): zero taken with the stage on, polarity check. */
 static void DriverSenseTests(void)
 {
-    Setup(AG_MOTOR_TYPE_BLDC, 0.105f);
+    Setup(false, 0.105f);
     s_cfg.current_sense.offset_cal_stage_on       = true;
     s_cfg.current_sense.offset_cal_settle_samples = 400u;   /* 20 ms at 20 kHz */
 
@@ -293,7 +294,7 @@ static void DriverSenseTests(void)
     /* A sample in which all three inputs jump together (seen on the DRV8316: a large negative step on every phase for
      * one sample) is not current. With common-mode removal the phase currents come out right and nothing
      * trips; a real over-current still trips, on the second consecutive sample. */
-    Setup(AG_MOTOR_TYPE_BLDC, 0.105f);
+    Setup(false, 0.105f);
     adc_current_t *ac = &s_motor.adc;
     float k   = ac->cs.amps_per_count;
     float off = s_cfg.current_sense.amplifier_offset_v / ac->cs.volts_per_count;
@@ -355,7 +356,7 @@ static void DriverSenseTests(void)
  * crept by 0.05 rad per cycle on the bench). The electrical angle is wrapped and does not have that problem. */
 static void PositionCounterTest(void)
 {
-    Setup(AG_MOTOR_TYPE_BLDC, 0.105f);
+    Setup(false, 0.105f);
     sync_field_t *sf = &s_motor.sf;
     float  pp = (float) s_cfg.motor.pole_pairs;
     double travel_e = 0.0;
@@ -383,9 +384,9 @@ void Test_MotorSim(void)
 {
     TEST_SUITE("sync_field: position counter over a long move");
     PositionCounterTest();
-    TEST_SUITE("motor_sim (stepper)");
-    StepperTests();
-    TEST_SUITE("motor_sim (bldc)");
+    TEST_SUITE("motor_sim (reference motor, 50 pole pairs)");
+    ReferenceMotorTests();
+    TEST_SUITE("motor_sim (light motor, 7 pole pairs)");
     BldcTests();
     TEST_SUITE("motor_sim (driver-integrated current sense)");
     DriverSenseTests();

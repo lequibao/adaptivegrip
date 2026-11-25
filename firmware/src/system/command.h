@@ -1,6 +1,6 @@
 /**
  * @file command.h
- * @brief Line-oriented ASCII command interface over the HAL UART (brief section 25).
+ * @brief Line-oriented ASCII command interface over the HAL console (brief section 25).
  *
  * Commands: enable, disable, home, open, close, hold, release, status, faults, clear_fault, ident,
  *           set_current <A>, set_torque <Nm>, set_speed <rad/s>, set_force <N> (only when meaningful),
@@ -36,9 +36,9 @@ typedef struct
 void Command_Init(command_t *c, ag_config_t *cfg, gripper_t *gripper, telemetry_t *telemetry);
 /** Optional reference encoder for the `enc` command. */
 void Command_SetRef(command_t *c, ref_angle_t *ref);
-/** Pull bytes from the UART and execute complete lines. Call from the main loop. */
+/** Pull bytes from the console and execute complete lines. Call from the main loop. */
 void Command_Poll(command_t *c);
-/** Execute one line directly (tests / scripted sequences). Response is written to the UART. */
+/** Execute one line directly (tests / scripted sequences). Response is written to the console. */
 void Command_Execute(command_t *c, const char *line);
 
 #ifdef __cplusplus

@@ -8,7 +8,7 @@ void Test_Config(void)
     ag_config_t cfg;
     uint32_t unknowns = 0u;
 
-    Config_LoadDefaults(&cfg, AG_MOTOR_TYPE_STEPPER_BIPOLAR);
+    Config_LoadDefaults(&cfg);
     CHECK(Config_Validate(&cfg, &unknowns) == 0u);
     CHECK((unknowns & AG_UNKNOWN_SHUNT_RATING) != 0u);
     CHECK((unknowns & AG_UNKNOWN_MOTOR_RL) != 0u);
@@ -25,15 +25,15 @@ void Test_Config(void)
     CHECK(Config_Validate(&cfg, &unknowns) == 0u);
     CHECK((unknowns & AG_UNKNOWN_SHUNT_RATING) == 0u);
 
-    /* Kt known -> flux linkage derived; stepper: lambda = Kt / N_r */
+    /* Kt known -> flux linkage derived: lambda = Kt / (1.5 p) */
     cfg.motor.kt_nm_per_a = 0.2f;
     cfg.motor.flux_linkage_wb = 0.0f;
     Config_Derive(&cfg);
-    CHECK_NEAR(cfg.motor.flux_linkage_wb, 0.2f / 50.0f, 1e-6);
+    CHECK_NEAR(cfg.motor.flux_linkage_wb, 0.2f / (1.5f * (float) cfg.motor.pole_pairs), 1e-6);
 
-    /* BLDC: lambda = Kt / (1.5 p) */
+    /* the same with explicit numbers */
     ag_config_t b;
-    Config_LoadDefaults(&b, AG_MOTOR_TYPE_BLDC);
+    Config_LoadDefaults(&b);
     b.motor.kt_nm_per_a = 0.105f;
     b.motor.pole_pairs = 7u;
     Config_Derive(&b);
@@ -47,7 +47,7 @@ void Test_Config(void)
 
     /* A finger on a pivot behind 30:1 gears, pad 48 mm out, 69 degrees of swing (mechanism/finger). */
     ag_config_t g;
-    Config_LoadDefaults(&g, AG_MOTOR_TYPE_BLDC);
+    Config_LoadDefaults(&g);
     g.motor.kt_nm_per_a = 0.0368f;
     Config_SetGearedFinger(&g, 0.5f, 0.048f, 1.204f, 0.8f);      /* a ratio below 1 is nonsense: ignored */
     CHECK(g.mechanics.motor_to_finger_ratio == 1.0f);
@@ -65,7 +65,7 @@ void Test_Config(void)
     /* The estimator's minimum speed follows the approach current both ways: 3 x uncertainty x R x I / flux. It
      * used to be raised only, so one high setting switched the estimator off for the rest of the session. */
     ag_config_t f;
-    Config_LoadDefaults(&f, AG_MOTOR_TYPE_BLDC);
+    Config_LoadDefaults(&f);
     f.motor.kt_nm_per_a = 0.0368f;
     f.motor.pole_pairs = 7u;
     f.motor.phase_resistance_ohm = 3.9f;

@@ -13,8 +13,6 @@
 #include "r_adc_api.h"
 #include "r_poeg.h"
 #include "r_poeg_api.h"
-#include "r_sci_uart.h"
-#include "r_uart_api.h"
 #include "r_agt.h"
 #include "r_elc.h"
 #include "r_elc_api.h"
@@ -36,7 +34,7 @@ FSP_HEADER
 #define AG_DEAD_TIME_COUNTS      ((AG_DEAD_TIME_NS * (AG_PCLKD_HZ / 1000000U)) / 1000U)
 #define AG_TICK_HZ               (1000U)
 
-/* PWM timers: U = GPT1 (stepper bridge A), V = GPT2 (stepper bridge B), W = GPT4 (BLDC only) */
+/* PWM timers: U = GPT1, V = GPT2, W = GPT4 */
 extern gpt_instance_ctrl_t  g_gpt_u_ctrl;
 extern const timer_cfg_t    g_gpt_u_cfg;
 extern const timer_instance_t g_gpt_u;
@@ -61,13 +59,6 @@ void adc0_callback(adc_callback_args_t *p_args);
 extern poeg_instance_ctrl_t g_poeg0_ctrl;
 extern const poeg_cfg_t     g_poeg0_cfg;
 extern const poeg_instance_t g_poeg0;
-
-/* Telemetry / command UART (SCI0) */
-extern sci_uart_instance_ctrl_t g_uart0_ctrl;
-extern const uart_cfg_t         g_uart0_cfg;
-extern baud_setting_t           g_uart0_baud_setting;
-extern const uart_instance_t    g_uart0;
-void uart0_callback(uart_callback_args_t *p_args);
 
 /* 1 kHz tick */
 extern agt_instance_ctrl_t  g_agt_tick_ctrl;

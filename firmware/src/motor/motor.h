@@ -1,13 +1,12 @@
 /**
  * @file motor.h
- * @brief Motor facade used by the gripper layer. One API for both motor types:
+ * @brief Motor facade used by the gripper layer.
  *
- *   - Stepper (2 H-bridges): current-regulated microstepping in the rotating commanded frame (dq) or per phase,
- *     synchronous (open-loop) positioning, current hold, back-EMF load/stall estimation.
- *   - BLDC (3-phase inverter): the same synchronous I/f drive for approach/hold, plus an optional sensorless
- *     closed loop (flux observer + PLL) that takes over at speed and hands back to the synchronous drive when the
- *     speed collapses (contact). Hall/encoder feedback modes are accepted by the configuration but not wired to
- *     hardware in this project.
+ * A three-phase motor is driven with a synchronous I/f field for approach and hold: current-regulated in the
+ * rotating commanded frame, open-loop positioning, current hold, back-EMF load and stall estimation. An optional
+ * sensorless closed loop (flux observer + PLL) can take over at speed and hand back to the synchronous drive
+ * when the speed collapses (contact); it is experimental and off by default. Hall/encoder feedback modes are
+ * accepted by the configuration but not wired to hardware in this project.
  *
  * Everything time critical runs in Motor_CurrentIsr() (called by the HAL from the ADC-complete interrupt) and
  * Motor_Tick() (motion-loop rate). The gripper reads a snapshot (Motor_Snapshot) and issues commands; commands

@@ -4,15 +4,14 @@
 
 #include "r_ioport.h"
 
-/* Analog: current shunts into the PGA-capable channels (Arduino A0..A2), PGA ground reference on A4 */
-#define AG_PIN_ADC_IU_IA        (BSP_IO_PORT_00_PIN_00)   /* AN000: BLDC U shunt / stepper phase A shunt (A0) */
-#define AG_PIN_ADC_IV_IB        (BSP_IO_PORT_00_PIN_01)   /* AN001: BLDC V shunt / stepper phase B shunt (A1) */
-#define AG_PIN_ADC_IW           (BSP_IO_PORT_00_PIN_02)   /* AN002: BLDC W shunt (A2) */
-#define AG_PIN_PGAVSS           (BSP_IO_PORT_00_PIN_03)   /* PGAVSS000: shunt ground (Kelvin) (A4) */
+/* Analog: the driver's current-sense outputs on the sample-and-hold channels (Arduino A0..A2) */
+#define AG_PIN_ADC_IU_IA        (BSP_IO_PORT_00_PIN_00)   /* AN000: current sense, phase U (A0) */
+#define AG_PIN_ADC_IV_IB        (BSP_IO_PORT_00_PIN_01)   /* AN001: current sense, phase V (A1) */
+#define AG_PIN_ADC_IW           (BSP_IO_PORT_00_PIN_02)   /* AN002: current sense, phase W (A2) */
 #define AG_PIN_ADC_VBUS         (BSP_IO_PORT_00_PIN_04)   /* AN004: bus voltage divider (A3) */
 #define AG_PIN_ADC_AUX          (BSP_IO_PORT_00_PIN_05)   /* AN005: spare analog (Pmod1-8) */
 
-/* PWM: GPT1 (U / bridge A), GPT2 (V / bridge B), GPT4 (W, BLDC only) */
+/* PWM: GPT1 (U), GPT2 (V), GPT4 (W). Only the high-side pins are configured (pin_data.c). */
 #define AG_PIN_PWM_UH_A1        (BSP_IO_PORT_04_PIN_09)   /* GTIOC1A  (D5)  */
 #define AG_PIN_PWM_UL_A2        (BSP_IO_PORT_04_PIN_08)   /* GTIOC1B  (D3)  */
 #define AG_PIN_PWM_VH_B1        (BSP_IO_PORT_01_PIN_13)   /* GTIOC2A  (D6)  */
@@ -23,10 +22,6 @@
 /* Power stage control */
 #define AG_PIN_DRV_ENABLE       (BSP_IO_PORT_05_PIN_00)   /* D4: gate driver enable (active high) */
 #define AG_PIN_DRV_NFAULT       (BSP_IO_PORT_01_PIN_05)   /* D2: GTETRGA -> POEG0 (active low) */
-
-/* Debug UART (SCI0 on Arduino D0/D1; the FPB-RA6T3 debugger has no virtual COM port) */
-#define AG_PIN_UART_RX          (BSP_IO_PORT_04_PIN_10)   /* RXD0 (D0) */
-#define AG_PIN_UART_TX          (BSP_IO_PORT_04_PIN_11)   /* TXD0 (D1) */
 
 /* Board */
 #define AG_PIN_LED1             (BSP_IO_PORT_02_PIN_07)

@@ -1,6 +1,6 @@
 /**
  * @file exp_damping.c
- * @brief Development experiment: speed ripple of the synchronous stepper drive vs the I/f damping gain.
+ * @brief Development experiment: speed ripple of the synchronous drive vs the I/f damping gain (reference motor).
  *        Build: see tools/README (links against the host libraries). Not part of the firmware.
  */
 #include <stdio.h>
@@ -19,7 +19,8 @@ static void TickIsr(void *ctx) { (void) ctx; Motor_Tick(&s_motor); }
 
 static void Run(float gain, float speed, float detent)
 {
-    Config_LoadDefaults(&s_cfg, AG_MOTOR_TYPE_STEPPER_BIPOLAR);
+    Config_LoadDefaults(&s_cfg);
+    Sim_ReferenceMotor(&s_cfg);
     s_cfg.motor.kt_nm_per_a = 0.165f;
     s_cfg.motor.params_verified = true;
     s_cfg.motor.flux_linkage_wb = 0.0f;
@@ -29,7 +30,7 @@ static void Run(float gain, float speed, float detent)
     Config_Derive(&s_cfg);
 
     sim_params_t p;
-    Sim_DefaultParams(&p, &s_cfg);
+    Sim_ReferenceParams(&p, &s_cfg);
     p.object_present = false;
     p.stop_present = false;
     p.detent_nm = detent;
@@ -40,7 +41,6 @@ static void Run(float gain, float speed, float detent)
 
     ag_hal_init_t hal;
     memset(&hal, 0, sizeof(hal));
-    hal.topology = AG_HAL_PWM_DUAL_HBRIDGE;
     hal.pwm_frequency_hz = s_cfg.rates.pwm_frequency_hz;
     hal.current_loop_divider = 1u;
     hal.sense_channel_count = s_cfg.current_sense.channel_count;

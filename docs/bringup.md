@@ -7,8 +7,7 @@ Every step lists what to check and which firmware command or constant it touches
 ## 0. Bench
 
 - Lab supply with current limit, first 12 V / 0.5 A limit, motor **disconnected**.
-- FPB-RA6T3 on USB (J8), J-Link software ≥ 8.4. The console runs through the debugger (`tools/rtt_console.py`);
-  a 3.3 V USB-UART adapter on D0/D1/GND is optional.
+- FPB-RA6T3 on USB (J8), J-Link software ≥ 8.4. The console runs through the debugger (`tools/rtt_console.py`).
 - The firmware prints a CSV telemetry header at boot and answers commands with `ok`/`err`.
 - Python 3.13 for `tools/plot_telemetry.py` (optional).
 
@@ -31,7 +30,7 @@ python tools/flash.py build/ra6t3
 (1088415565 on this bench; `--serial` to change). Never run J-Link Commander without `-USB <serial>` when another
 J-Link is plugged in: it takes whichever probe it finds and resets that target. The raw equivalent is
 `JLink.exe -USB 1088415565 -device R7FA6T3BB -if SWD -speed 4000 -autoconnect 1 -CommandFile tools/flash.jlink`
-(stepper build only).
+(that script loads `build/ra6t3/adaptivegrip.hex`).
 
 Console through the debugger (no USB-UART adapter, no COM port):
 
@@ -44,7 +43,6 @@ python tools/rtt_console.py -c "telemetry off" -c status -c faults
 
 The first form is interactive; the second sends commands and prints the replies. `--log run.csv` keeps the
 telemetry. The script attaches to the running target without resetting it and always selects the probe by serial.
-The same console is still on SCI0 (D0/D1, 115200 8N1) if an adapter is ever wired.
 
 Check: LED1 blinks slowly (600 ms), `status` answers with `state=DISABLED`, telemetry lines arrive at 20 Hz,
 `t_ms` advances 50 per line (AGT tick and DWT clock are right), `faults=0x0`.
@@ -69,8 +67,8 @@ If the first flash misbehaves, confirm the clock tree: with `telemetry off`, `st
 
 ## 1b. SimpleFOCMini v2 + 2804 motor: first steps
 
-For this set-up (wiring and background in [hardware.md](hardware.md), set-up A) sections 2 and 3 below change as
-follows. Build with `-DAG_BOARD_SIMPLEFOC_MINI_V2=ON` (plus `-DAG_SENSE_SWAP_VW=ON` while phases 2 and 3 are
+The first steps on this set-up (wiring and background in [hardware.md](hardware.md)); sections 2 and 3 below give
+the background. Build with `-DAG_BOARD_SIMPLEFOC_MINI_V2=ON` (plus `-DAG_SENSE_SWAP_VW=ON` while phases 2 and 3 are
 crossed in the wiring), flash with `python tools/flash.py build/ra6t3_sfmini`. Steps 1-5 passed on 2026-11-22
 (engineering log). After any trip, `python tools/trace_dump.py build/ra6t3_sfmini` shows the last 12.8 ms of raw
 current samples before the stage went off.
@@ -106,12 +104,6 @@ The bench motor has an incremental A/B encoder (build option `AG_ENCODER_QUAD_CP
    electrical turn (`enc` shows `dir=+1` or `dir=-1`; the first few `delta_true` values of that move are not yet
    meaningful). `delta_true` stays within a fraction of a radian while the rotor follows, grows when the shaft is
    braked, and runs past +/-pi if the rotor slips poles.
-
-With an I2C AS5600 instead (`AG_ENCODER_AS5600`): `enc` must report `present=1 magnet=ok`; if it does not,
-`enc scan` reports the idle level of both lines, whether the MCU can pull them low, their rise time, every
-address that acknowledges with the wires as intended and swapped, and finally searches the other free header pins
-for the sensor. Lines that change level when the rotor moves are not an I2C bus but A/B outputs: use the
-quadrature option.
 
 The firmware zeroes the encoder by itself each time the stage is enabled; `enc zero` is only needed to do it
 again by hand.
@@ -206,33 +198,34 @@ as opposed to where the field is. It is indexed by the field position.
 
 ## 2. Current sensing (Phase 2) — motor disconnected
 
-1. `enable` → the stage stays off while 512 zero-current samples are averaged, then LED1 blinks fast. `status`
-   must show `|id| < 0.05 A`, `|ia|,|ib| < 0.05 A`. If `faults` reports `offset_cal`, a channel is more than
-   150 mA from mid-rail: check the PGAVSS000 (A4) Kelvin wire and the AN000–AN002 wiring.
-2. Inject a known DC current through one shunt (bench supply through a 10 Ω power resistor and the shunt, 0.3 A) and
-   compare `ia`/`ib` in telemetry with the supply reading. Expected scaling 233 mV/A at the ADC (gain 2.333 ×
-   0.1 Ω). Correct with `set amp_gain <G>` if the PGA gain code differs on hardware; sign per phase is defined in
-   `drivers/adc_current.c` (low-side shunts read −I).
-3. Record the resistor rating: `set shunt_w <W>` (0.25 for 1206, 1 for 2512 parts). The firmware then limits the
-   RMS current to √(W·0.5/0.1).
-4. Flip a shunt direction if the sign is wrong rather than editing code; note it in the log.
+The three current signals come amplified from the driver (DRV8316: 0.15 V/A, zero at half its reference).
+
+1. `enable` → the driver is woken, 20 ms pass, then 512 zero-current samples are averaged with all three phases
+   at 50 % duty, and LED1 blinks fast. `status` must show `|id| < 0.05 A`. If `faults` reports `offset_cal`, a
+   channel is more than 100 mV from mid-rail: check the CS1 to CS3 wires on A0 to A2 and that the driver is
+   powered.
+2. With the driver disabled its CS pins carry no signal: `ia/ib/ic` in the telemetry mean nothing in DISABLED.
+3. Sign: the output must rise for current flowing out of the driver into the motor (`AG_CSA_POLARITY` = +1). With
+   the wrong sign the current loop is positive feedback: `enable` trips the software limit within milliseconds
+   and `ident` stops with "sense polarity reversed".
+4. Phase order: if the PWM of one phase shows up on the sense input of another (found on this bench between
+   phases 2 and 3), either correct the wiring or build with `-DAG_SENSE_SWAP_VW=ON`.
 
 ## 3. Motor identification and basic drive (Phase 3/4)
 
 With the motor connected and the supply limited to 1 A:
 
-1. `enable`, then `ident` → the alpha axis (stepper phase A, then B) is driven with a slow voltage ramp to 0.4 A,
-   held 200 ms, and released; R from V/I and L from the current decay are written to the configuration and the
-   current-loop gains are re-derived. `status` shows `unknown=` without `motor_R_L` when it succeeded, `params`
-   lists `motor_r`, `motor_l`. Typical NEMA17: 1–3 Ω, 2–5 mH.
+1. `enable`, then `ident` → the alpha axis is driven with a slow voltage ramp to 0.4 A, held 200 ms, and
+   released; R from V/I and L from the current decay are written to the configuration and the current-loop
+   gains are re-derived. `status` shows `unknown=` without `motor_R_L` when it succeeded, `params` lists
+   `motor_r`, `motor_l`. The 2804 on the bench: 3.9 Ω, 1.08 mH through the DRV8316.
 2. Enter the datasheet values that cannot be measured here and mark them verified:
-   `set motor_kt <Nm/A>` (stepper: holding torque ÷ (√2 × rated phase current); BLDC: 60/(2π·Kv) per A of iq),
-   `set motor_rated_i <A>`, `set motor_max_i <A>`, pole pairs in `config.c` (stepper: 200 steps/rev → 50;
-   BLDC: magnets/2), then `verify_motor`. Until then the current is capped at 0.3 A.
+   `set motor_kt <Nm/A>` (60/(2π·Kv) per A of iq), `set motor_rated_i <A>`, `set motor_max_i <A>`, pole pairs in
+   `config.c` (magnets/2), then `verify_motor`. Until then the current is capped at 0.3 A.
 3. `home` (with the finger free): the field rotates toward the open side at 2.5 rad/s with 0.4 A; without a stop the
    homing fails cleanly after 1.2× the configured range. Watch `vel_rad_s` and `bemf_ratio` (≈1 when synchronous).
-   This verifies direction and synchronism; swap one winding (stepper) or two phases (BLDC) if the direction is
-   wrong, or set `set closing_dir -1`.
+   This verifies direction and synchronism; swap two phases if the direction is wrong, or set
+   `set closing_dir -1`.
 4. Check the load-angle estimate: `load_angle` in telemetry should sit near 0.1–0.3 rad while turning freely and
    rise sharply when the shaft is braked by hand; `bemf_ratio` collapses toward 0 when the shaft is held.
 
@@ -252,8 +245,8 @@ back-off angle is `homing_backoff_rad`.
 `close` against a rigid block at the default approach (3 rad/s, 0.6 A). The telemetry should show the state
 sequence APPROACH → CONTACT → GRIP → HOLD within ~0.3 s of the finger touching, `contact` = 1, and the reported
 contact angle within one load angle of the true position. Tune with `set load_thr`, `set bemf_thr`, `set conf_thr`,
-`set approach_v`, `set approach_i`. If the stepper loses steps at impact, lower the approach speed or raise the
-current (the reflex needs ~3 ms; at 3 rad/s a 50-tooth rotor sweeps 0.45 rad electrical in that time).
+`set approach_v`, `set approach_i`. If the rotor slips poles at impact, lower the approach speed or raise the
+current (the reflex needs about 3 ms).
 
 ## 7. Hold and compliance (Phases 8/9)
 
@@ -272,7 +265,5 @@ freeze); the odometer steps themselves are accurate to ~0.02 rad.
 
 ## Measuring Kt when the datasheet is missing
 
-Spin the motor by hand or with a drill at a known speed and measure the line-to-line (BLDC) or phase (stepper)
-back-EMF amplitude on an oscilloscope: Ke = Vpk / ω_mech. Stepper: Kt [Nm per A of vector current] = Ke ×
-rotor teeth ÷ … see the derivation comment in `Config_Derive()`; the simple form is Kt = N_r·λ with
-λ = Vpk / (N_r·ω_mech). BLDC: Kt = 1.5·p·λ with λ = Vpk,phase / (p·ω_mech).
+Spin the motor by hand or with a drill at a known speed and measure the phase back-EMF amplitude on an
+oscilloscope. Kt = 1.5·p·λ with λ = Vpk,phase / (p·ω_mech); see the derivation comment in `Config_Derive()`.

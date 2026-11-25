@@ -128,9 +128,6 @@ float AG_SVPWM(float va, float vb, float vc, float vbus, float duty_min, float d
 /** Limit a d/q voltage vector to the SVPWM linear range: |v| <= vbus/sqrt(3) * max_modulation. d has priority. */
 ag_vec2_t AG_LimitVoltageVector(ag_vec2_t v, float vbus, float max_modulation);
 
-/** Map a bipolar phase voltage to two half-bridge duties around 0.5 (locked anti-phase H-bridge drive). */
-void AG_HBridgeDuties(float v_phase, float vbus, float duty_min, float duty_max, float *duty_leg1, float *duty_leg2);
-
 /* ------------------------------------------------------------------------------------------------ motion profile */
 
 /** Trapezoidal motion profile: moves pos toward target respecting vmax/amax. */

@@ -73,14 +73,14 @@ void Telemetry_Emit(telemetry_t *t, const gripper_t *g, uint32_t time_ms)
     const motor_state_t    *ms = Gripper_MotorState(g);
 
     Fmt_UInt(&f, time_ms);                      Fmt_Char(&f, ',');
-    Fmt_Str(&f, Config_MotorTypeName(t->cfg->motor_type)); Fmt_Char(&f, ',');
+    Fmt_Str(&f, "bldc");                     Fmt_Char(&f, ',');   /* column kept for the tools */
     Fmt_Str(&f, Gripper_StateName(gs->state));  Fmt_Char(&f, ',');
     Telemetry_Field(&f, gs->finger_angle_cmd_rad, 4);
     Telemetry_Field(&f, gs->finger_angle_est_rad, 4);
     Telemetry_Field(&f, ms->velocity_est_rad_s, 3);
     Telemetry_Field(&f, ms->i_phase.a, 3);
     Telemetry_Field(&f, ms->i_phase.b, 3);
-    Telemetry_Field(&f, (t->cfg->motor_type == AG_MOTOR_TYPE_BLDC) ? ms->i_phase.c : 0.0f, 3);
+    Telemetry_Field(&f, ms->i_phase.c, 3);
     Telemetry_Field(&f, ms->i_dq.x, 3);
     Telemetry_Field(&f, ms->i_dq.y, 3);
     Telemetry_Field(&f, ms->duty_max, 3);

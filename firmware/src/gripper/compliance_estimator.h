@@ -14,7 +14,7 @@
  *
  * e_bias is the resistive/offset error of the voltage model; it is measured as the odometer slope in a tail
  * window after the motion has stopped and removed from the probe window. The vector integral is exact below one
- * electrical half-turn (0.58 rad electrical fits a 7-pole-pair BLDC probe; a 50-tooth stepper covers 1.8 degrees
+ * electrical half-turn (0.58 rad electrical fits a 7-pole-pair probe; with 50 pole pairs it covers 1.8 degrees
  * mechanical before it saturates), after which the path integral is used (it over-reads an oscillating rotor,
  * so it is a bound).
  *

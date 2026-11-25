@@ -88,6 +88,7 @@ static float s_lpf_hz    = 160.0f;
 static void SetupBumpApp(bool with_map)
 {
     App_Init();
+    Sim_ReferenceMotor(&g_app.cfg);
     g_app.cfg.motor.kt_nm_per_a = 0.165f;
     g_app.cfg.motor.params_verified = true;
     g_app.cfg.motor.flux_linkage_wb = 0.0f;
@@ -109,7 +110,7 @@ static void SetupBumpApp(bool with_map)
     Fault_Init();
 
     sim_params_t p;
-    Sim_DefaultParams(&p, &g_app.cfg);
+    Sim_ReferenceParams(&p, &g_app.cfg);
     p.object_present  = false;
     p.stop_present    = true;
     p.stop_angle      = -0.25f * s_dir;
