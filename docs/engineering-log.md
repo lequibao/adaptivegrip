@@ -698,6 +698,13 @@ soft, and the user saw LED2 blink, stay lit and blink accordingly
 (`docs/data/2026-11-24-vise/led2-verdict-check-events.txt`). The first soft reading is only 0.02 above the soft
 limit of 1.0: the small margin noted above, seen again.
 
+*Where the vise comes from.* The user named it afterwards: a print of the "Tiny Vise Clamp" by VC Design
+(Printables model 1562871) that was already at hand. Its license forbids redistributing the files or
+derivatives, so the project refers to the original and holds none of its files (`hardware.md`, section "Vise").
+Checked: the only model files in the repository are those of `mechanism/finger/`. The vise is unmodified; the
+user printed only an adapter between the motor and the original screw. The "custom printed screw" in the entry
+of this day's first run was a misreading: the screw is the design's own.
+
 ## Open items
 
 - [ ] Check the wiring against `hardware.md`: IN2/IN3 or CS2/CS3 are crossed (built with `AG_SENSE_SWAP_VW`).
