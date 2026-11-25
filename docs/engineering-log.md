@@ -705,6 +705,11 @@ Checked: the only model files in the repository are those of `mechanism/finger/`
 user printed only an adapter between the motor and the original screw. The "custom printed screw" in the entry
 of this day's first run was a misreading: the screw is the design's own.
 
+*The live display on a tablet.* `tools/live_display.py --lan` serves the page to other devices on the local
+network as well and prints the address to type there (read-only, no password; without the option it stays on
+this PC as before). Seen by the user on an iPad beside the bench [bench]. Windows Firewall has to let Python
+accept connections on the private network for it.
+
 ## Open items
 
 - [ ] Check the wiring against `hardware.md`: IN2/IN3 or CS2/CS3 are crossed (built with `AG_SENSE_SWAP_VW`).

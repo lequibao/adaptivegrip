@@ -13,6 +13,8 @@ no network resources.
   python tools/live_display.py --check a.txt b.csv          parse recorded logs, print counts, serve nothing
 
 Then open http://127.0.0.1:8765 (or pass --open). Add ?theme=dark or ?theme=light to the address to force a theme.
+With --lan the page is also served to other devices on the local network (a tablet beside the bench); the script
+prints the address to type there.
 
 Live mode reaches the console exactly like tools/rtt_console.py (J-Link Commander attached to the running target,
 RTT telnet port) and is read-only: the only thing it ever sends is `telemetry on`, once per connection. The board
@@ -672,6 +674,28 @@ class Handler(BaseHTTPRequestHandler):
 
 
 # ---- command line ------------------------------------------------------------------------------------------------
+def lan_addresses():
+    """IPv4 addresses of this PC that another device on the local network could use, the one the default route
+    goes out through first. Nothing is sent: connecting a UDP socket only asks the system which interface it
+    would use."""
+    found = []
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        probe.connect(("10.255.255.255", 1))
+        found.append(probe.getsockname()[0])
+    except OSError:
+        pass
+    finally:
+        probe.close()
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            if info[4][0] not in found:
+                found.append(info[4][0])
+    except OSError:
+        pass
+    return [a for a in found if not a.startswith("127.") and not a.startswith("169.254.")]
+
+
 def check_files(paths):
     """Parse recorded logs as fast as possible and say what was found. Exit code 1 if a file held nothing."""
     worst = 0
@@ -707,7 +731,12 @@ def main():
     ap.add_argument("--speed", type=float, default=1.0, help="replay speed factor (default 1 = real time)")
     ap.add_argument("--loop", action="store_true", help="start the replay again when it ends")
     ap.add_argument("--log", metavar="FILE", help="also append every received line to this file")
-    ap.add_argument("--port", type=int, default=8765, help="HTTP port on 127.0.0.1 (default %(default)s)")
+    ap.add_argument("--port", type=int, default=8765, help="HTTP port (default %(default)s)")
+    ap.add_argument("--lan", action="store_true",
+                    help="serve the page to other devices on the local network as well (a tablet or phone "
+                         "beside the bench), not only to this PC. The page is read-only and has no password: "
+                         "anyone on the same network can watch it. Windows may ask once whether Python may "
+                         "accept connections; it has to be allowed for private networks.")
     ap.add_argument("--rigid-limit", type=float, default=3.0,
                     help="class limit drawn on the scale: rigid below this (the firmware's rigid_thr)")
     ap.add_argument("--soft-limit", type=float, default=10.0,
@@ -734,9 +763,9 @@ def main():
     model = Model()
     stop = threading.Event()
     try:
-        server = Server(("127.0.0.1", args.port), Handler)
+        server = Server(("0.0.0.0" if args.lan else "127.0.0.1", args.port), Handler)
     except OSError as exc:
-        sys.exit("cannot listen on 127.0.0.1:%d (%s); is another copy running? Try --port." % (args.port, exc))
+        sys.exit("cannot listen on port %d (%s); is another copy running? Try --port." % (args.port, exc))
     server.model = model
     server.stopping = stop
 
@@ -748,6 +777,14 @@ def main():
     url = "http://127.0.0.1:%d" % args.port
     sys.stderr.write("AdaptiveGrip live display: %s   (%s; Ctrl+C to stop)\n"
                      % (url, "replay of %s" % args.replay if args.replay else "live, J-Link %s" % args.serial))
+    if args.lan:
+        addresses = lan_addresses()
+        if addresses:
+            sys.stderr.write("  from another device on this network: http://%s:%d\n" % (addresses[0], args.port))
+        if len(addresses) > 1:      # virtual adapters and the like; the first is where the default route goes
+            sys.stderr.write("  (this PC's other addresses: %s)\n" % ", ".join(addresses[1:]))
+        if not addresses:
+            sys.stderr.write("  --lan: no network address found on this PC; is it connected?\n")
     if args.open:
         import webbrowser
         webbrowser.open(url)
