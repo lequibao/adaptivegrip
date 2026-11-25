@@ -52,7 +52,12 @@ typedef struct
     uint8_t  pole_pairs;             /**< BLDC pole pairs. Stepper: rotor tooth count (50 for a 1.8 degree motor). */
     float    rated_current_a;        /**< Continuous winding/phase current rating. */
     float    max_current_a;          /**< Peak allowed by motor (not by shunt - see limits). */
-    float    bemf_speed_floor_rad_s; /**< Electrical speed below which back-EMF estimates are not trusted. */
+    float    bemf_speed_floor_rad_s; /**< Electrical speed below which back-EMF estimates are not trusted
+                                          (derived: the larger of the base value and what the current needs). */
+    float    bemf_speed_floor_base_rad_s; /**< Lowest value that floor may take, whatever the current. */
+    float    resistance_uncertainty; /**< How well R is known, as a fraction (0.1 = 10 %). The resistive voltage
+                                          error it stands for has to stay a third of the back-EMF, which sets
+                                          the floor: 3 x fraction x R x I / flux. */
 } ag_motor_params_t;
 
 /** Mechanical transmission and finger geometry (brief section 16). */
@@ -150,6 +155,17 @@ typedef struct
     bool  dynamic_compliance_enabled;/**< Judge the object from how far the motor travels while the load angle
                                           rises from rise_start_rad to the stop target during the approach. */
     float rise_start_rad;            /**< Load angle (electrical) where that rise measurement starts. */
+    bool  energise_before_move;      /**< Bring the current up to the approach level before the field starts to
+                                          turn, instead of ramping both together (mechanisms with friction). */
+    float release_current_a;         /**< Current for the opening move when it has to be more than the approach
+                                          current (0 = use the approach current). A screw that has been
+                                          tightened needs more torque to break loose than it took to tighten. */
+    float allow_blind_moves;         /**< Not 0: close and home are allowed below the estimator's minimum speed.
+                                          For deliberate slow test moves only (tools/friction_probe.py). */
+    float hold_relax_s;              /**< A hold that has stood this long has its current taken down to
+                                          hold_relax_current_a (0 = never). */
+    float hold_relax_current_a;      /**< Current for a long hold: the motor's rated current on a mechanism that
+                                          needs holding, close to nothing on one that holds by itself. */
     bool  slip_monitor_enabled;      /**< Experimental motor-only slip inference during HOLD. */
     float slip_bemf_threshold_v;     /**< Back-EMF magnitude that counts as unexpected motion while holding. */
     float slip_current_step_a;       /**< Hold-current increase per suspected slip (adaptive). */
@@ -226,6 +242,13 @@ float    Config_ShuntCurrentLimitA(const ag_current_sense_cfg_t *cs);
  * fractions of the travel. Call Config_Derive() afterwards.
  */
 void     Config_SetScrewJaw(ag_config_t *cfg, float lead_m, float travel_m, float efficiency);
+
+/**
+ * Describe a finger on a pivot behind a gear reduction: motor turns per finger turn, pivot-to-pad distance in
+ * metres, swing between the open stop and the closed position in radians, and the efficiency of the gears
+ * (0 keeps the current value). Call Config_Derive() afterwards.
+ */
+void     Config_SetGearedFinger(ag_config_t *cfg, float ratio, float pad_radius_m, float swing_rad, float efficiency);
 
 /** Human readable name helpers (telemetry, command responses). */
 const char *Config_MotorTypeName(ag_motor_type_t t);

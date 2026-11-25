@@ -33,6 +33,8 @@ static const param_desc_t s_params[] =
     PARAM("motor_kt",        motor.kt_nm_per_a,                    "Nm/A"),
     PARAM("motor_rated_i",   motor.rated_current_a,                "A"),
     PARAM("motor_max_i",     motor.max_current_a,                  "A"),
+    PARAM("limit_i",         limits.max_phase_current_a,           "A"),
+    PARAM("r_unc",           motor.resistance_uncertainty,         "-"),
     PARAM("ratio",           mechanics.motor_to_finger_ratio,      "-"),
     PARAM("closing_dir",     mechanics.closing_direction,          "-"),
     PARAM("efficiency",      mechanics.transmission_efficiency,    "-"),
@@ -41,6 +43,9 @@ static const param_desc_t s_params[] =
     PARAM("finger_max",      mechanics.finger_max_angle_rad,       "rad"),
     PARAM("approach_v",      grip.approach_speed_rad_s,            "rad/s"),
     PARAM("approach_i",      grip.approach_current_a,              "A"),
+    PARAM("approach_a",      grip.approach_accel_rad_s2,           "rad/s2"),
+    PARAM("load_target",     grip.load_angle_target_rad,           "rad"),
+    PARAM("rise_start",      grip.rise_start_rad,                  "rad"),
     PARAM("grip_i_min",      grip.grip_current_min_a,              "A"),
     PARAM("grip_i_max",      grip.grip_current_max_a,              "A"),
     PARAM("hold_soft",       grip.hold_current_soft_a,             "A"),
@@ -61,6 +66,10 @@ static const param_desc_t s_params[] =
     PARAM("switch_w",        control.sensorless_switch_speed_rad_s,"rad/s"),
     PARAM("align_i",         control.align_current_a,              "A"),
     PARAM("idle_i",          grip.idle_current_a,                  "A"),
+    PARAM("release_i",       grip.release_current_a,               "A"),
+    PARAM("allow_blind",     grip.allow_blind_moves,               "-"),
+    PARAM("hold_relax_s",    grip.hold_relax_s,                    "s"),
+    PARAM("hold_relax_i",    grip.hold_relax_current_a,            "A"),
 };
 
 #define PARAM_COUNT (sizeof(s_params) / sizeof(s_params[0]))
@@ -195,6 +204,12 @@ static void Command_Help(void)
 static bool Command_Gripper(command_t *c, gripper_cmd_t cmd)
 {
     bool ok = Gripper_Command(c->gripper, cmd);
+    if (!ok && ((cmd == GRIPPER_CMD_CLOSE) || (cmd == GRIPPER_CMD_HOME)) && Gripper_SensingBlind(c->gripper, cmd))
+    {
+        Command_Send("err refused: at this current the contact sensing needs more speed (raise approach_v/homing_v "
+                     "or lower the current); the move would run into the end unseen\n");
+        return false;
+    }
     Command_Send(ok ? "ok\n" : "err not allowed in this state\n");
     return ok;
 }

@@ -197,7 +197,23 @@ static float DynamicModeTest(float object_k, ag_object_class_t expected_class)
     CHECK(RunUntilState(GRIPPER_OPEN, 4000) == GRIPPER_OPEN);
     CHECK(g_app.gripper.homed);
 
+    /* With energise_before_move the field stands still until the current has reached the approach level. */
+    g_app.cfg.grip.energise_before_move = true;
+    float field_at_close = g_app.gripper.ms.mech_angle_cmd_rad;
     Cmd("close");
+    bool moved_early = false;
+    bool moved = false;
+    for (int k = 0; k < 200 && !moved; k++)
+    {
+        HostHal_RunMs(5); App_Step(); Drain();
+        moved = fabsf(g_app.gripper.ms.mech_angle_cmd_rad - field_at_close) > 1.0e-4f;
+        if (moved && (Gripper_MotorState(&g_app.gripper)->current_target_a < 0.98f * g_app.cfg.grip.approach_current_a))
+        {
+            moved_early = true;
+        }
+    }
+    CHECK(moved);
+    CHECK(!moved_early);
     bool saw_grip = false;
     bool saw_contact = false;
     uint32_t hold_ms = 0u;
@@ -278,6 +294,26 @@ static float DynamicModeTest(float object_k, ag_object_class_t expected_class)
     CHECK_NEAR(gs->hold_current_a, 0.6f, 1e-3);
     CHECK_NEAR(Gripper_MotorState(&g_app.gripper)->i_dq.x, 0.6f, 0.06);
     CHECK_NEAR(g_app.gripper.ms.mech_angle_cmd_rad, field_before, 1e-5);
+
+    /* A hold that has stood long enough gives current back: down to the configured level, once, without
+     * leaving HOLD or moving the field; a new set_current starts the time again. */
+    g_app.cfg.grip.hold_relax_s         = 0.5f;
+    g_app.cfg.grip.hold_relax_current_a = 0.25f;
+    Cmd("set_current 0.55");
+    for (int k = 0; k < 60; k++) { HostHal_RunMs(5); App_Step(); Drain(); }          /* 0.3 s: not yet */
+    CHECK_NEAR(gs->hold_current_a, 0.55f, 1e-3);
+    left_hold = false;
+    for (int k = 0; k < 140; k++)                                                       /* 0.7 s more */
+    {
+        HostHal_RunMs(5); App_Step(); Drain();
+        if (g_app.gripper.state != GRIPPER_HOLD) { left_hold = true; }
+    }
+    CHECK(!left_hold);
+    CHECK_NEAR(gs->hold_current_a, 0.25f, 1e-3);
+    CHECK_NEAR(Gripper_MotorState(&g_app.gripper)->i_dq.x, 0.25f, 0.06);
+    CHECK_NEAR(g_app.gripper.ms.mech_angle_cmd_rad, field_before, 1e-5);
+    CHECK(strstr(gs->message, "current reduced") != NULL);
+    g_app.cfg.grip.hold_relax_s = 0.0f;
 
     Cmd("release");
     CHECK(RunUntilState(GRIPPER_OPEN, 4000) == GRIPPER_OPEN);
@@ -426,6 +462,27 @@ void Test_GripperSim(void)
     CHECK(strncmp(tx, "ok", 2) == 0);
     CHECK_NEAR(g_app.cfg.motor.kt_nm_per_a, 0.2f, 1e-6);
     CHECK_NEAR(g_app.cfg.motor.flux_linkage_wb, 0.2f / 50.0f, 1e-6);
+
+    /* A closing move the contact reflex could not see is refused: with the estimator's minimum speed above the
+     * approach speed the field would turn on over a stopped rotor until the move ends. */
+    Cmd("enable");
+    CHECK(RunUntilState(GRIPPER_OPEN, 2000) == GRIPPER_OPEN);
+    float floor_was = g_app.cfg.motor.bemf_speed_floor_rad_s;
+    g_app.cfg.motor.bemf_speed_floor_rad_s = 2.0f * g_app.cfg.grip.approach_speed_rad_s * (float) g_app.cfg.motor.pole_pairs;
+    Cmd("close");
+    memset(tx, 0, sizeof(tx)); HostHal_ReadTx(tx, sizeof(tx) - 1u);
+    CHECK_MSG(strncmp(tx, "err refused", 11) == 0, "tx=%.80s", tx);
+    for (int k = 0; k < 20; k++) { HostHal_RunMs(5); App_Step(); Drain(); }
+    CHECK(g_app.gripper.state == GRIPPER_OPEN);
+    g_app.cfg.motor.bemf_speed_floor_rad_s = floor_was;
+    Cmd("close");
+    memset(tx, 0, sizeof(tx)); HostHal_ReadTx(tx, sizeof(tx) - 1u);
+    CHECK_MSG(strncmp(tx, "ok", 2) == 0, "tx=%.80s", tx);
+    CHECK(RunUntilState(GRIPPER_APPROACH, 100) == GRIPPER_APPROACH);
+    Cmd("release");
+    CHECK(RunUntilState(GRIPPER_OPEN, 4000) == GRIPPER_OPEN);
+    Cmd("disable");
+    CHECK(RunUntilState(GRIPPER_DISABLED, 100) == GRIPPER_DISABLED);
 
     /* A jaw on a screw, described on the console: 1.25 mm per turn, 30 mm of travel. This set-up has a finger
      * range of 1.5 rad, so 20 mm of jaw per finger radian and a ratio of 2 pi * 20 / 1.25 = 100.53. */

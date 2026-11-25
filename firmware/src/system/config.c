@@ -137,6 +137,11 @@ static void Config_CommonDefaults(ag_config_t *cfg)
     cfg->grip.hold_after_contact        = false;
     cfg->grip.dynamic_compliance_enabled= false;
     cfg->grip.rise_start_rad            = 0.4f;   /* well above the free-running load angle and its ripple */
+    cfg->grip.energise_before_move      = false;
+    cfg->grip.release_current_a         = 0.0f;
+    cfg->grip.allow_blind_moves         = 0.0f;
+    cfg->grip.hold_relax_s              = 0.0f;   /* off unless a profile or the user says otherwise */
+    cfg->grip.hold_relax_current_a      = 0.0f;
     cfg->grip.slip_monitor_enabled      = false; /* experimental, off by default */
     cfg->grip.slip_bemf_threshold_v     = 0.05f;
     cfg->grip.slip_current_step_a       = 0.05f;
@@ -186,6 +191,8 @@ void Config_LoadDefaults(ag_config_t *cfg, ag_motor_type_t motor_type)
         cfg->motor.rated_current_a        = 1.2f;    /* UNKNOWN: conservative (vector current, both phases) */
         cfg->motor.max_current_a          = 1.5f;
         cfg->motor.bemf_speed_floor_rad_s = 15.0f;   /* electrical rad/s; refined by Config_Derive when Kt is known. */
+        cfg->motor.bemf_speed_floor_base_rad_s = 15.0f;
+        cfg->motor.resistance_uncertainty      = 0.1f;
 
         cfg->current_sense.topology      = AG_SENSE_INLINE_BIDIRECTIONAL;
         cfg->current_sense.channel_count = 2u;
@@ -202,6 +209,8 @@ void Config_LoadDefaults(ag_config_t *cfg, ag_motor_type_t motor_type)
         cfg->motor.rated_current_a        = 1.0f;    /* UNKNOWN */
         cfg->motor.max_current_a          = 1.5f;
         cfg->motor.bemf_speed_floor_rad_s = 15.0f;   /* electrical rad/s; raised by Config_Derive when Kt is known */
+        cfg->motor.bemf_speed_floor_base_rad_s = 15.0f;
+        cfg->motor.resistance_uncertainty      = 0.1f;
 
         cfg->current_sense.topology      = AG_SENSE_LOW_SIDE_PER_LEG;
         cfg->current_sense.channel_count = 3u;
@@ -232,6 +241,11 @@ void Config_LoadDefaults(ag_config_t *cfg, ag_motor_type_t motor_type)
          * Otherwise a board started from its button alone, with no `ident`, stays under the 0.3 A cap for
          * unknown motors and holds every object at 0.3 A whatever its class. `ident` still replaces them. */
         cfg->motor.rl_measured            = true;
+        /* ...and known to better than the generic 10 %: voltage against current at standstill is a straight
+         * line of 3.93 ohm with 36 mV of offset (2026-11-22), and nine minutes at 0.5 A add 5 to 7 %. With 5 %
+         * the estimator works from 100 rad/s electrical at 0.6 A instead of 200, which a mechanism with
+         * friction needs: the vise takes 0.5 to 0.6 A to move at all (2026-11-24). */
+        cfg->motor.resistance_uncertainty = 0.05f;
         cfg->motor.kt_nm_per_a            = 0.0368f;
         cfg->motor.pole_pairs             = 7u;
         cfg->motor.rated_current_a        = 0.4f;
@@ -245,6 +259,11 @@ void Config_LoadDefaults(ag_config_t *cfg, ag_motor_type_t motor_type)
          * are 0.3 to 0.5 A against 0.4 A rated continuous and 1 A maximum. On a screw, which holds by itself,
          * cutting the current after a few seconds would be the better answer. */
         cfg->limits.max_grip_time_s       = 600.0f;
+        /* ...and after half a minute a hold comes down to the rated current. Measured 2026-11-22: 0.5 A warms
+         * the winding by 13 to 18 K in nine minutes, 0.8 A would settle 45 to 65 K up. */
+        cfg->grip.energise_before_move    = true;
+        cfg->grip.hold_relax_s            = 30.0f;
+        cfg->grip.hold_relax_current_a    = 0.4f;
         cfg->current_sense.max_phase_current_a = 1.0f;
 
         cfg->grip.approach_speed_rad_s    = 20.0f;
@@ -279,6 +298,36 @@ void Config_LoadDefaults(ag_config_t *cfg, ag_motor_type_t motor_type)
      * screw (millimetres of jaw travel per turn, and the travel from fully open to fully closed). */
 #ifdef AG_CFG_MECH_RATIO
     cfg->mechanics.motor_to_finger_ratio = (float) (AG_CFG_MECH_RATIO);
+#endif
+#ifdef AG_CFG_MECH_FINGER30
+    /* mechanism/finger (designed 2026-11-24): 12:60 and 12:72 spur gears, pad 48 mm from the pivot, 69 degrees
+     * between the open-stop post and the wall. 80 % is a guess for two printed stages. The approach
+     * accelerates fast enough to be at speed after 4 degrees of finger travel, because the whole swing is only
+     * 36 rad at the motor. Nothing here has met the hardware yet. */
+    Config_SetGearedFinger(cfg, 30.0f, 0.048f, 1.204f, 0.8f);
+    cfg->grip.approach_accel_rad_s2 = 100.0f;
+#endif
+#ifdef AG_CFG_MECH_VISE1
+    /* The user's printed screw vise, as found on 2026-11-24 (docs/engineering-log.md). The screw takes 6 to
+     * 7 mNm to turn and has stiff places at both ends of a free zone, so: 0.5 A to close, a gentler and earlier
+     * stop than on the bare rotor, 0.8 A to open (a loaded printed thread needs more torque to break loose than
+     * it took to tighten), and a travel of 30 rad at the motor (4.8 turns) that ends just short of the stiff
+     * place on the closing side. The jaw must be parked at the open end of that zone when the stage is
+     * enabled: the firmware takes that position as its start. Class limits from two labelled runs of three
+     * hard and three soft closes: hard 0 to 0.7 rad/A, soft 1.1 to 3.1. The window starts just above the
+     * running friction (load angle 0.3 to 0.45 rad), where a soft object shows itself. */
+    cfg->mechanics.motor_to_finger_ratio = 25.0f;
+    cfg->grip.approach_current_a         = 0.50f;
+    cfg->grip.approach_speed_rad_s       = 25.0f;
+    cfg->grip.approach_accel_rad_s2      = 150.0f;
+    cfg->grip.load_angle_target_rad      = 0.80f;
+    cfg->grip.rise_start_rad             = 0.45f;
+    cfg->grip.release_current_a          = 0.80f;
+    cfg->grip.compliance_rigid_threshold = 0.9f;
+    cfg->grip.compliance_soft_threshold  = 1.0f;
+#endif
+#ifdef AG_CFG_MECH_CLOSING_DIR
+    cfg->mechanics.closing_direction = ((float) (AG_CFG_MECH_CLOSING_DIR) < 0.0f) ? -1.0f : 1.0f;
 #endif
 #if defined(AG_CFG_SCREW_LEAD_MM) && defined(AG_CFG_JAW_TRAVEL_MM)
 #ifndef AG_CFG_SCREW_EFFICIENCY
@@ -317,6 +366,27 @@ void Config_SetScrewJaw(ag_config_t *cfg, float lead_m, float travel_m, float ef
     }
 }
 
+void Config_SetGearedFinger(ag_config_t *cfg, float ratio, float pad_radius_m, float swing_rad, float efficiency)
+{
+    ag_mechanics_cfg_t *mc = &cfg->mechanics;
+    if ((ratio < 1.0f) || (pad_radius_m <= 0.0f) || (swing_rad <= 0.0f))
+    {
+        return;
+    }
+    mc->motor_to_finger_ratio      = ratio;
+    mc->finger_length_m            = pad_radius_m;
+    mc->effective_contact_radius_m = pad_radius_m;
+    mc->finger_zero_angle_rad      = 0.0f;
+    mc->finger_max_angle_rad       = swing_rad;
+    mc->jaw_m_per_rad              = 0.0f;
+    mc->backdrivable               = true;
+    cfg->limits.max_finger_angle_rad = swing_rad + 0.05f;
+    if (efficiency > 0.0f)
+    {
+        mc->transmission_efficiency = AG_Clamp(efficiency, 0.05f, 1.0f);
+    }
+}
+
 float Config_ShuntCurrentLimitA(const ag_current_sense_cfg_t *cs)
 {
     if ((cs->shunt_power_rating_w <= 0.0f) || (cs->shunt_resistance_ohm <= 0.0f))
@@ -348,12 +418,11 @@ void Config_Derive(ag_config_t *cfg)
     /* Back-EMF speed floor: where lambda*omega_e equals roughly 3x the resistive voltage uncertainty (10 % of R*I). */
     if ((cfg->motor.flux_linkage_wb > 0.0f) && (cfg->motor.phase_resistance_ohm > 0.0f))
     {
-        float v_err  = 0.1f * cfg->motor.phase_resistance_ohm * cfg->grip.approach_current_a;
+        /* Recomputed from the base every time: it used to be raised only, so one `set approach_i` to a high
+         * value left the estimator switched off at the normal speed for the rest of the session. */
+        float v_err  = cfg->motor.resistance_uncertainty * cfg->motor.phase_resistance_ohm * cfg->grip.approach_current_a;
         float w_min  = 3.0f * v_err / cfg->motor.flux_linkage_wb;
-        if (w_min > cfg->motor.bemf_speed_floor_rad_s)
-        {
-            cfg->motor.bemf_speed_floor_rad_s = w_min;
-        }
+        cfg->motor.bemf_speed_floor_rad_s = AG_Max(cfg->motor.bemf_speed_floor_base_rad_s, w_min);
     }
 
     /* Current loop PI from R/L: plant 1/(Ls+R); PI zero at R/L gives first-order closed loop with bandwidth w. */

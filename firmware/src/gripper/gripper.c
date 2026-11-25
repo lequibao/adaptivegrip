@@ -50,6 +50,10 @@ static void Gripper_Enter(gripper_t *g, gripper_state_t s, const char *msg)
     {
         g->status.message = msg;
     }
+    if (s == GRIPPER_HOLD)
+    {
+        g->hold_relax_at_s = g->cfg->grip.hold_relax_s;
+    }
 }
 
 static void Gripper_SetPhase(gripper_t *g, uint8_t phase)
@@ -88,7 +92,13 @@ static bool Gripper_ReflexReady(const gripper_t *g, float target_speed)
     bool  fast_enough = w_e >= 1.5f * g->cfg->motor.bemf_speed_floor_rad_s;
     bool  at_speed    = w_cmd >= 0.95f * AG_Abs(target_speed);
     bool  settled     = g->t_state >= 0.03f;
-    return (fast_enough && at_speed && settled) || (g->t_state >= g->cfg->contact.minimum_close_time_ms * 1e-3f);
+    /* The time limit is only for moves whose target speed can never be fast enough for the estimator. Where it
+     * can, arming waits for the speed: on a mechanism with friction the rotor sticks and slips while the drive
+     * accelerates, and a reflex armed by the clock in the middle of that took a slow moment for a contact
+     * [vise, 2026-11-24: two stops 0.44 s into the move, at 12 of 20 rad/s]. */
+    bool  can_be_fast = (AG_Abs(target_speed) * (float) g->cfg->motor.pole_pairs) >= 1.5f * g->cfg->motor.bemf_speed_floor_rad_s;
+    return (fast_enough && at_speed && settled) ||
+           (!can_be_fast && (g->t_state >= g->cfg->contact.minimum_close_time_ms * 1e-3f));
 }
 
 static float Gripper_GripTarget(const gripper_t *g)
@@ -157,9 +167,29 @@ void Gripper_Init(gripper_t *g, ag_config_t *cfg, motor_t *motor, float dt)
     AG_LPF_Init(&g->friction_filter, 3.0f, dt);
 }
 
+bool Gripper_SensingBlind(const gripper_t *g, gripper_cmd_t cmd)
+{
+    /* The back-EMF estimates need a minimum electrical speed that grows with the current (Config_Derive). Below
+     * it neither the load-angle path nor the stall path of the contact reflex has anything to go on, and the
+     * field turns on over a stopped rotor until the move ends. On the vise that hammered the jaw into its end
+     * stop for seven seconds and wedged it harder than the motor could undo [bench 2026-11-24]. */
+    const ag_config_t *cfg = g->cfg;
+    if (cfg->grip.allow_blind_moves != 0.0f)
+    {
+        return false;
+    }
+    float speed = (cmd == GRIPPER_CMD_HOME) ? cfg->grip.homing_speed_rad_s : cfg->grip.approach_speed_rad_s;
+    return (speed * (float) cfg->motor.pole_pairs) <= 1.05f * cfg->motor.bemf_speed_floor_rad_s;
+}
+
 bool Gripper_Command(gripper_t *g, gripper_cmd_t cmd)
 {
     bool ok;
+    if (((cmd == GRIPPER_CMD_CLOSE) || (cmd == GRIPPER_CMD_HOME)) && Gripper_SensingBlind(g, cmd))
+    {
+        g->status.message = "refused: contact sensing needs more speed at this current";
+        return false;
+    }
     switch (cmd)
     {
         case GRIPPER_CMD_ENABLE:      ok = (g->state == GRIPPER_DISABLED); break;
@@ -195,6 +225,7 @@ bool Gripper_SetCurrent(gripper_t *g, float amps)
         float old = g->status.hold_current_a;
         g->status.hold_current_a = amps;
         Motor_Hold(g->motor, amps, g->cfg->grip.grip_ramp_a_per_s);
+        g->hold_relax_at_s = g->t_state + g->cfg->grip.hold_relax_s;      /* a new current gets its own time */
         /* The rotor relaxes toward (or away from) the field when the current changes: track it and re-load.
          * Not in the stop-and-hold mode: that mode exists because the quasi-static loading cannot be trusted on
          * the motor it is used with, so there the field stays frozen and only the current changes. (Without
@@ -247,7 +278,19 @@ static void Gripper_StartApproach(gripper_t *g)
     Contact_Start(&g->contact, g->ms.mech_angle_cmd_rad);
     Motor_SetClosedLoopAllowed(g->motor, g->cfg->control.closed_loop_approach);
     Motor_SetStopOnContact(g->motor, false);   /* armed once the drive is up to speed (RunApproach) */
-    Motor_RunVelocity(g->motor, dir * Gripper_ApproachSpeed(g), gc->approach_accel_rad_s2, gc->approach_current_a);
+    /* Phase 0: bring the current up to the approach level with the field standing still; the move starts in
+     * RunApproach once it is there. Starting both together left a mechanism with static friction behind:
+     * on the vise the rotor stuck for 0.15 s, broke loose, stuttered and was taken for a contact at low
+     * speed [bench 2026-11-24]. */
+    g->approach_from_a = g->ms.current_target_a;
+    if (gc->energise_before_move)
+    {
+        Motor_Hold(g->motor, gc->approach_current_a, gc->grip_ramp_a_per_s);
+    }
+    else
+    {
+        Motor_RunVelocity(g->motor, dir * Gripper_ApproachSpeed(g), gc->approach_accel_rad_s2, gc->approach_current_a);
+    }
     g->status.no_object = false;
     g->status.object_class = AG_OBJECT_UNKNOWN;
     g->status.compliance.valid = false;
@@ -269,13 +312,18 @@ static void Gripper_StartHoming(gripper_t *g)
     Gripper_Enter(g, GRIPPER_HOMING, "homing");
 }
 
+static float Gripper_ReleaseCurrent(const gripper_t *g)
+{
+    return AG_Max(g->cfg->grip.approach_current_a, g->cfg->grip.release_current_a);
+}
+
 static void Gripper_StartRelease(gripper_t *g, const char *msg)
 {
     Motor_SetClosedLoopAllowed(g->motor, false);
     Motor_SetStopOnContact(g->motor, false);
     Contact_Stop(&g->contact);
-    /* Phase 0: bring the current down to the approach level before moving. */
-    Motor_Hold(g->motor, g->cfg->grip.approach_current_a, 2.0f * g->cfg->grip.grip_ramp_a_per_s);
+    /* Phase 0: bring the current to the level of the opening move before moving. */
+    Motor_Hold(g->motor, Gripper_ReleaseCurrent(g), 2.0f * g->cfg->grip.grip_ramp_a_per_s);
     g->reload_requested = false;
     Gripper_Enter(g, GRIPPER_RELEASE, msg);
 }
@@ -305,7 +353,7 @@ static void Gripper_EnterFault(gripper_t *g, const char *msg)
  * per amp: the same quantity the standstill probe reports, measured while the estimator is still valid.
  * A rigid object does not read zero: the estimator's lag adds field travel (speed x lag) to every reading.
  */
-static void Gripper_DynamicCompliance(gripper_t *g)
+static void Gripper_DynamicCompliance(gripper_t *g, bool latched)
 {
     ag_compliance_result_t r;
     memset(&r, 0, sizeof(r));
@@ -313,6 +361,13 @@ static void Gripper_DynamicCompliance(gripper_t *g)
     const motor_t *m = g->motor;
     float i  = g->cfg->grip.approach_current_a;
     float pp = (float) g->cfg->motor.pole_pairs;
+    /* Only a contact the fast loop latched has a rise to read; anything else must not inherit the last one. */
+    if (!latched)
+    {
+        g->status.compliance   = r;
+        g->status.object_class = r.object_class;
+        return;
+    }
     if (m->latch_rise_valid && (i > 0.01f) && (pp > 0.0f))
     {
         float d0   = m->latch_rise_delta0;
@@ -375,7 +430,7 @@ static void Gripper_EnterContact(gripper_t *g)
     }
     if (g->cfg->grip.dynamic_compliance_enabled)
     {
-        Gripper_DynamicCompliance(g);
+        Gripper_DynamicCompliance(g, latched);
         if (latched)
         {
             /* Keep the reading with the recorded trace of this contact (read back by tools/contact_dump.py). */
@@ -595,6 +650,21 @@ static void Gripper_RunApproach(gripper_t *g)
 {
     float finger_cmd = Gripper_FingerAngle(g, g->ms.mech_angle_cmd_rad);
 
+    if ((g->phase == 0u) && g->cfg->grip.energise_before_move)
+    {
+        const ag_grip_cfg_t *gc = &g->cfg->grip;
+        float ramp_time = AG_Abs(gc->approach_current_a - g->approach_from_a) / AG_Max(gc->grip_ramp_a_per_s, 1e-3f);
+        if (g->t_phase < ramp_time + 0.05f)
+        {
+            return;
+        }
+        Motor_RunVelocity(g->motor, g->cfg->mechanics.closing_direction * Gripper_ApproachSpeed(g),
+                          gc->approach_accel_rad_s2, gc->approach_current_a);
+        Gripper_SetPhase(g, 1u);
+        g->t_state = 0.0f;              /* the timing of the approach counts from the start of the motion */
+        return;
+    }
+
     /* Arm the fast-loop reflex once the drive is up to speed. While it is armed the motor layer decides when
      * the object is loaded; the slow detector is only the fallback (closed loop / observer modes). */
     if (!g->motor->stop_on_contact && Gripper_ReflexReady(g, Gripper_ApproachSpeed(g)))
@@ -609,7 +679,14 @@ static void Gripper_RunApproach(gripper_t *g)
     }
 
     bool slow_hit = Contact_Update(&g->contact, &g->ms);
-    bool hit = Motor_ContactLatched(g->motor) || (slow_hit && (g->motor->in_closed_loop || !g->motor->stop_on_contact));
+    /* The slow detector stands in only where the fast reflex cannot work at all (closed loop, or a move too slow
+     * for the estimator). While a move that will be fast enough is still getting up to speed, nothing is
+     * judged: with friction in the mechanism the slow detector takes the running load for a contact [vise,
+     * 2026-11-24: stop 0.79 s into the move, the instant before the reflex armed]. */
+    bool reflex_will_arm = (Gripper_ApproachSpeed(g) * (float) g->cfg->motor.pole_pairs) >=
+                           1.5f * g->cfg->motor.bemf_speed_floor_rad_s;
+    bool hit = Motor_ContactLatched(g->motor) ||
+               (slow_hit && (g->motor->in_closed_loop || (!g->motor->stop_on_contact && !reflex_will_arm)));
     if (hit)
     {
         Gripper_EnterContact(g);
@@ -819,6 +896,17 @@ static void Gripper_RunHold(gripper_t *g)
 {
     const ag_grip_cfg_t *gc = &g->cfg->grip;
 
+    /* A hold that has stood for a while gives current back. Two reasons: a mechanism that holds by itself
+     * (screw, worm) needs none once it has settled, and above its rated current the motor keeps warming for as
+     * long as the grip lasts. The current is only ever taken down here, and the field is not moved. */
+    if ((gc->hold_relax_s > 0.0f) && !g->reload_requested && (g->t_state >= g->hold_relax_at_s) &&
+        (g->status.hold_current_a > gc->hold_relax_current_a + 1.0e-3f))
+    {
+        g->status.hold_current_a = gc->hold_relax_current_a;
+        Motor_Hold(g->motor, g->status.hold_current_a, gc->grip_ramp_a_per_s);
+        g->status.message = "holding (current reduced for a long hold)";
+    }
+
     if (g->reload_requested)
     {
         /* Wait for the current ramp, then measure the relaxation and re-load (GRIP phases). */
@@ -864,11 +952,11 @@ static void Gripper_RunRelease(gripper_t *g)
     {
         case 0u:
         {
-            float ramp_time = AG_Abs(g->status.hold_current_a - gc->approach_current_a) / AG_Max(2.0f * gc->grip_ramp_a_per_s, 1e-3f);
+            float ramp_time = AG_Abs(g->status.hold_current_a - Gripper_ReleaseCurrent(g)) / AG_Max(2.0f * gc->grip_ramp_a_per_s, 1e-3f);
             if (g->t_phase >= ramp_time + 0.02f)
             {
                 float target = g->homed ? Gripper_MechAngle(g, gc->open_angle_rad) : g->home_mech;
-                Motor_MoveTo(g->motor, target, gc->release_speed_rad_s, gc->approach_accel_rad_s2, gc->approach_current_a);
+                Motor_MoveTo(g->motor, target, gc->release_speed_rad_s, gc->approach_accel_rad_s2, Gripper_ReleaseCurrent(g));
                 Motor_SetStopOnContact(g->motor, false);
                 Gripper_SetPhase(g, 1u);
             }

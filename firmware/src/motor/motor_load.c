@@ -172,8 +172,10 @@ void MotorLoad_UpdateVoltageModel(motor_load_t *ml, ag_vec2_t v_dq, ag_vec2_t i_
     ml->ratio_fast = ratio_fast;
     ml->ratio_fast_valid = ratio_valid;
 
-    /* Load angle needs a usable back-EMF magnitude: above the floor and above the R*I error budget (10 % of R). */
-    float e_floor = 2.0f * 0.1f * R * AG_Max(i_mag, 1e-3f);
+    /* Load angle needs a usable back-EMF magnitude: above the floor and above twice the R*I error budget (the
+     * configured uncertainty of R; this was a fixed 10 %, which at 0.6 A made the estimate drop out as soon as a
+     * load slowed the rotor to three quarters of its speed, i.e. during every contact [vise, 2026-11-24]). */
+    float e_floor = 2.0f * m->resistance_uncertainty * R * AG_Max(i_mag, 1e-3f);
     bool  angle_valid = speed_ok && (ml->e_mag > e_floor) && (ratio_valid ? (ratio > 0.1f) : true);
     float sgn   = (omega_cmd >= 0.0f) ? 1.0f : -1.0f;
     ml->omega_sign = sgn;

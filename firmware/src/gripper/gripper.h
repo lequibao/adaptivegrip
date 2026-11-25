@@ -86,6 +86,8 @@ typedef struct
     float              probe_current_a;
     bool               probe_done;          /**< The compliance probe has run for this grip (it runs once). */
     bool               reload_requested;    /**< HOLD: re-load the object at the new current (soft objects). */
+    float              approach_from_a;     /**< APPROACH: current when the close was commanded (for the ramp). */
+    float              hold_relax_at_s;     /**< HOLD: time in the state at which the current is taken down. */
     float              loaded_current_a;    /**< Current at which the field was last loaded to load_angle_target. */
     float              delta_now;           /**< Tracked standstill load angle (electrical rad). */
     float              step_e;              /**< Current loading step (electrical rad). */
@@ -106,6 +108,9 @@ typedef struct
 void  Gripper_Init(gripper_t *g, ag_config_t *cfg, motor_t *motor, float dt);
 /** Queue a command (processed on the next tick). Returns false when the command is meaningless in this state. */
 bool  Gripper_Command(gripper_t *g, gripper_cmd_t cmd);
+/** True when the move behind @p cmd (close or home) would run below the estimator's minimum speed, i.e. with
+ *  the contact reflex unable to see anything. Such a move is refused. */
+bool  Gripper_SensingBlind(const gripper_t *g, gripper_cmd_t cmd);
 /** Grip current in A (0 = adaptive default). Applied live while holding. */
 bool  Gripper_SetCurrent(gripper_t *g, float amps);
 /** Motor torque in Nm -> current through Kt. False when Kt is unknown. */

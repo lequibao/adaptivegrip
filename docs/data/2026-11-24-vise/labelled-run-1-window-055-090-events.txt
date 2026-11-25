@@ -1,0 +1,42 @@
+# 2499811 APPROACH approach
+# 2500667 CONTACT contact rise_valid=1 travel_rad=0.1488 d0=0.551 d1=0.914 raw_rad_per_a=1.107 object_rad_per_a=0.720 class=rigid abrupt=0
+# 2500767 HOLD holding
+# 2502099 RELEASE release
+# 2502903 OPEN open (position untrusted: home required)
+# 2504063 APPROACH approach
+# 2504919 CONTACT contact rise_valid=1 travel_rad=0.0441 d0=0.587 d1=0.920 raw_rad_per_a=0.365 object_rad_per_a=0.000 class=rigid abrupt=0
+# 2505019 HOLD holding
+# 2507099 RELEASE release
+# 2507907 OPEN open (position untrusted: home required)
+# 2509527 APPROACH approach
+# 2510383 CONTACT contact rise_valid=1 travel_rad=0.0481 d0=0.571 d1=0.943 raw_rad_per_a=0.358 object_rad_per_a=0.000 class=rigid abrupt=0
+# 2510483 HOLD holding
+# 2512503 RELEASE release
+# 2513312 OPEN open (position untrusted: home required)
+# 2528253 APPROACH approach
+# 2529857 HOLD closed: no object detected
+# 2532192 RELEASE release
+# 2534004 OPEN open (position untrusted: home required)
+# 2535576 APPROACH approach
+# 2537180 HOLD closed: no object detected
+# 2540380 RELEASE release
+# 2542192 OPEN open (position untrusted: home required)
+# 2554688 APPROACH approach
+# 2556292 HOLD closed: no object detected
+# 2558176 RELEASE release
+# 2559988 OPEN open (position untrusted: home required)
+# 2566312 APPROACH approach
+# 2567424 CONTACT contact rise_valid=1 travel_rad=0.1981 d0=0.581 d1=0.922 raw_rad_per_a=1.597 object_rad_per_a=1.204 class=rigid abrupt=0
+# 2567524 HOLD holding
+# 2570128 RELEASE release
+# 2571253 OPEN open (position untrusted: home required)
+# 2573768 APPROACH approach
+# 2574880 CONTACT contact rise_valid=1 travel_rad=0.1896 d0=0.580 d1=0.916 raw_rad_per_a=1.547 object_rad_per_a=1.156 class=rigid abrupt=0
+# 2574980 HOLD holding
+# 2576896 RELEASE release
+# 2578024 OPEN open (position untrusted: home required)
+# 2578968 APPROACH approach
+# 2580084 CONTACT contact rise_valid=1 travel_rad=0.2739 d0=0.562 d1=0.920 raw_rad_per_a=2.089 object_rad_per_a=1.699 class=rigid abrupt=0
+# 2580184 HOLD holding
+# 2583032 RELEASE release
+# 2584160 OPEN open (position untrusted: home required)

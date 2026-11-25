@@ -708,6 +708,10 @@ def main():
     ap.add_argument("--loop", action="store_true", help="start the replay again when it ends")
     ap.add_argument("--log", metavar="FILE", help="also append every received line to this file")
     ap.add_argument("--port", type=int, default=8765, help="HTTP port on 127.0.0.1 (default %(default)s)")
+    ap.add_argument("--rigid-limit", type=float, default=3.0,
+                    help="class limit drawn on the scale: rigid below this (the firmware's rigid_thr)")
+    ap.add_argument("--soft-limit", type=float, default=10.0,
+                    help="class limit drawn on the scale: soft above this (the firmware's soft_thr)")
     ap.add_argument("--open", action="store_true", help="open the page in the default browser")
     ap.add_argument("--check", metavar="FILE", nargs="+", help="parse these logs, print counts and exit")
     ap.add_argument("--serial", default=rtt.DEFAULT_SERIAL, help="J-Link serial number (default %(default)s)")
@@ -717,6 +721,8 @@ def main():
     ap.add_argument("--stall", type=float, default=10.0,
                     help="live: re-attach the J-Link after this many seconds of silence (default %(default)s)")
     args = ap.parse_args()
+    global PAGE_BYTES
+    PAGE_BYTES = page_bytes(args.rigid_limit, args.soft_limit)
 
     if args.check:
         sys.exit(check_files(args.check))
@@ -951,7 +957,7 @@ td.none { color: var(--ink-2); text-align: left; }
       <div class="v-note" id="vnote"></div>
       <div class="chart" id="scale"></div>
       <div class="fig-s">Object compliance in rad/A, on a log(1 + x) scale so that 0 and 90 are both readable.
-        Rigid below 3, soft above 10.</div>
+        Rigid below __RIGID__, soft above __SOFT__.</div>
     </div>
   </section>
 
@@ -1003,7 +1009,9 @@ td.none { color: var(--ink-2); text-align: left; }
                      'observer', 'offset calibration', 'configuration', 'watchdog', 'ADC timeout'];
   var STALE_MS = 2000, HIST_ROWS = 5;
   var Y0 = -0.75, Y1 = 1.75, YTICKS = [-0.5, 0, 0.5, 1, 1.5], LIMIT = 1.0;
-  var SCALE_MAX = 100, SCALE_TICKS = [0, 1, 3, 10, 30, 100], ZONES = [['rigid', 0, 3], ['medium', 3, 10], ['soft', 10, 100]];
+  var RIGID_LIMIT = __RIGID__, SOFT_LIMIT = __SOFT__;
+  var SCALE_MAX = 100, SCALE_TICKS = [0, 1, RIGID_LIMIT, SOFT_LIMIT, 30, 100].sort(function (a, b) { return a - b; }),
+      ZONES = [['rigid', 0, RIGID_LIMIT], ['medium', RIGID_LIMIT, SOFT_LIMIT], ['soft', SOFT_LIMIT, 100]];
 
   var theme = /[?&]theme=(dark|light)\b/.exec(location.search);
   if (theme) { document.documentElement.setAttribute('data-theme', theme[1]); }
@@ -1091,7 +1099,7 @@ td.none { color: var(--ink-2); text-align: left; }
         svg, z[0].toUpperCase());
     });
     SCALE_TICKS.forEach(function (t) {
-      var lim = (t === 3 || t === 10);
+      var lim = (t === RIGID_LIMIT || t === SOFT_LIMIT);
       S('line', { x1: x(t), x2: x(t), y1: lim ? ty - 0.45 * R : ty + th, y2: ty + th + 0.4 * R,
                   'class': lim ? 'refl' : 'axisl' }, svg);
       S('text', { x: x(t), y: ty + th + 1.45 * R, 'text-anchor': 'middle', 'class': 'tick' + (lim ? ' lim' : '') },
@@ -1387,7 +1395,13 @@ td.none { color: var(--ink-2); text-align: left; }
 </body>
 </html>
 """
-PAGE_BYTES = PAGE.encode("utf-8")
+def page_bytes(rigid_limit, soft_limit):
+    """The page with the class limits of the firmware it is watching (the firmware decides the class; the
+    page only draws where the limits are)."""
+    return PAGE.replace("__RIGID__", "%g" % rigid_limit).replace("__SOFT__", "%g" % soft_limit).encode("utf-8")
+
+
+PAGE_BYTES = page_bytes(3.0, 10.0)
 
 
 if __name__ == "__main__":

@@ -566,6 +566,129 @@ Earlier notes from the same day, before the parts were named:
 - A 3-PWM board needs only the three high-side signals (P409, P113, P205); phase-current sensing depends on
   whether the board has low-side shunts per phase.
 
+## 2026-11-24 — the vise, first contact
+
+The printed vise is assembled: the 2804 motor directly on a custom printed screw (lead not known), jaw travel
+to be measured by the motor.
+
+*The motor cannot turn the screw [bench].* `tools/friction_probe.py` turns the field slowly (4 rad/s) for a few
+seconds at a set current, each way, and reads from the encoder how far the shaft went. With the jaw free, hands
+off: no movement at all at 0.3, 0.5 or 0.8 A (11, 18, 29 mNm), in either direction, while the motor carries
+the commanded current (0.494 A measured for 0.5 A). From the hand-closed position likewise. So the screw's
+breakaway torque is above 0.03 Nm, more than this motor has. Earlier readings of partial movement were taken
+while the user was turning the screw by hand and do not count. With a stalled rotor the firmware reports a
+contact after 0.45 s at 20 rad/s, as it should.
+What the mechanism has to deliver: about 4 mNm or less at the motor while the jaw runs free (the demo runs at
+0.3 A = 11 mNm and the sensing needs most of that as margin). Decision by the user: free up the screw first
+(fit, lubrication, guides); a printed gear stage is the fallback. The vise must never be tightened by hand: the
+motor cannot undo it.
+
+*Long holds give current back.* `hold_relax_s` / `hold_relax_i` (console) and the same two fields in the grip
+settings: a hold that has stood that long is taken down to that current, once, without leaving HOLD or moving
+the field; a new `set_current` starts the time again. 2804 profile: 30 s, then the rated 0.4 A, which closes
+the gap noted on 2026-11-22 (nothing stopped a ten-minute hold at 0.8 A). On the vise, once it is known to hold
+by itself, a few seconds and a small current. 431 checks pass; not yet tried on the board.
+
+*After the user freed the screw (fit, then sanding) [bench].* It turns from 0.4 A: running friction 6 to 7 mNm
+(from the encoder's load angle at 4 rad/s, both directions), breakaway above 11 mNm. So the vise cannot run at
+the 0.3 A of the bare-rotor work; it needs 0.5 to 0.6 A, and that changed what the firmware has to do. What the
+runs of this day showed, in order, each with its trace or log in `build/` and two kept in
+`docs/data/2026-11-24-vise/`:
+- 0.6 A at 20 rad/s: the estimator's minimum speed grows with the current (3 x uncertainty x R x I / flux) and
+  was above the approach speed, so neither path of the contact reflex could see anything. The jaw reached the
+  closed end after 5 turns and the field turned on against it for 7 s; the motor could not pull it back even at
+  0.8 A. Changes: a close or home move below that minimum is refused (`allow_blind 1` overrides, for
+  `friction_probe.py`); the minimum is recomputed at every change (it was only ever raised, so one high
+  `approach_i` left the estimator off for the session); the resistance uncertainty is a setting (`r_unc`),
+  0.05 for the 2804 profile on the strength of the standstill measurement of 2026-11-22, and the validity test
+  of the fast estimate uses it too (it had a fixed 10 %, which at 0.6 A dropped the estimate whenever a load
+  slowed the rotor below three quarters of its speed, i.e. during every contact).
+- With sensing on, from mid-travel: 3.9 turns, load rise seen, stop at the closed end, HOLD. The release was
+  blocked and the firmware said so after 0.7 s. The motor cannot loosen what it tightened at 20 mNm even with
+  29 mNm at slow speed; the compression took 0.6 rad of screw rotation, so this is static friction in the
+  loaded printed thread, not impact. Change: `release_i`, a separate current for the opening move.
+- Two stops 0.44 s into the move at 0.5 A were false: the close started while the current was still ramping
+  from idle, the rotor stuck, broke loose and oscillated between 5 and 19 rad/s against a field at 12, and the
+  reflex, armed by the clock during the acceleration, took a slow moment for a contact (and the abrupt rule
+  called it rigid). Changes: `energise_before_move` (2804 profile) brings the current up before the field
+  turns; the reflex is armed by speed, the clock only where the target speed can never be fast enough; the
+  slow gripper-level detector no longer judges while such a move is getting up to speed (it had taken the
+  running friction for a contact); a contact the fast loop did not latch no longer inherits the previous
+  reading.
+- First real contact on an object, 0.6 A at 25 rad/s, after 2.3 turns: rise 0.40 to 1.57 rad, field travel
+  0.96 rad, 2.2 rad/A. The stop came about 50 ms late (estimate dropping out, see above) with the true load
+  angle 1.9 rad past its start, and the release was blocked again.
+*A working cycle, and what it was really stopping on [bench].* With 0.5 A closing at 25 rad/s, acceleration
+150 rad/s2 (at speed within a third of a turn), stop level 0.8 rad and 0.8 A for the opening move, seven closes in
+a row stopped on the load-angle path after 1.21 turns, held and released to within 0.03 rad of the start; the
+estimate read 0.93 rad against the encoder's 0.89 at the stop. The seventh was run with the jaws empty and was
+identical, so none of them had touched the user's object: they were stopping on the screw itself.
+Map of the screw from the encoder (rad at the motor, opening positive, one continuous reference):
+    +56.6   where the user left the jaw open for the last runs
+    +48.8   stops the motor at 0.5 A / 0.8 rad, at 0.6 A / 1.0 rad and at 0.8 A slow (five + one + one times);
+            reads 0.6 to 0.9 rad/A, releases cleanly; the user confirms the jaw is short of the object
+    +32.7 to +7.5   ran freely at 0.5 A (4 turns, opening)
+    +6.2    tight spot: load angle 0.95 rad at 0.5 A, rotor slows to 16 rad/s and carries on; passed at 0.6 A
+    -0.1 to -2.6   stops the motor at 0.5 and 0.6 A (reads 6.3 and 2.3 rad/A); releases cleanly
+    -18.5   tight by hand, jaws still apart; from here 0.8 A moves it 0.9 rad
+So the printed screw has places that take more than the 0.03 Nm this motor has, the user can pass them by hand
+without noticing, and each of them looks to the firmware exactly like a rigid object. Rigid stops as such are
+handled: every motor-made stop at 0.5 to 0.6 A released at 0.8 A.
+Where it stands: the firmware side works on the vise (sensing at 0.5 to 0.6 A, clean stop, hold, release, blocked
+release reported). The mechanism does not: direct drive of this screw by this motor has no torque margin. What
+would give one: a metal threaded rod with a captive nut in place of the printed screw, or a 5:1 gear stage, or
+both. Fallback for the presentation: the bare-rotor demonstration with the live display, which ran 126 clean
+cycles and eight hand grabs. 447 checks pass; the vise-specific changes have run on hardware only as described.
+
+*The vise once more, and the question of more voltage or current [bench].* After further sanding the vise did
+not move at all: nothing at 0.2 to 0.5 A slow, nothing on a normal-speed close at 0.5 A (contact reported at
+once) or its release at 0.8 A (blocked, reported), nothing at 0.8 A slow, in either direction. Supply voltage is
+not the lever: torque is Kt x I and the current is regulated; 12 V can already push about 1.7 A through 3.9 ohm
+at standstill, and the maker allows the motor 7.4 to 16 V. At the user's decision, one test above the maker's
+1 A maximum, limits raised from the console for that session only (`motor_max_i`, `max_i` and the new
+`limit_i`, all 1.9 A) and reset afterwards: slow pushes of one second at 1.2 A (44 mNm) moved the shaft 0.8 rad
+each way and no further, and it came back with the return move; at 1.5 A (55 mNm) it ended where it started.
+The current really was 1.5 A, the supply stayed above 12.4 V, no fault. So where it sits now the screw needs
+more than 55 mNm, twice what this motor may give. The vise is set aside; the printed finger mechanism
+(`mechanism/finger/`, 30:1 spur gears, back-drivable) replaces it.
+
+*The vise works inside its free zone [bench].* Later the same day the user found the jaw free in the middle
+of its travel. There the screw follows the motor from 0.3 A closing and 0.4 A opening. Mapped by encoder in that
+session: about 5.2 turns run freely; beyond the open end a tight spot (0.9 turns out, passed on a second try) and
+a hard stop (2.5 turns out); just beyond the closed end the stiff place, jaws still apart (confirmed by the
+user). A working travel of 30 rad at the motor (4.8 turns, ratio 25) was laid inside the free zone: empty closes
+run to the end and report "no object", releases return to within 0.1 rad, free-running load angle 0.2 to 0.3 rad
+(spread up to 0.2) against a stop level of 0.8.
+Objects, with the user at the button and the live display: 20 contacts and 9 empty closes without labels gave
+readings from 0.2 to 9.0 rad/A, none above the bare-rotor soft limit of 10, so the soft object showed as medium.
+First labelled run with the measuring window moved up to 0.55..0.9 rad (to clear the friction level): hard 0.7,
+0, 0; soft 1.2, 1.2, 1.7, with three closes in between that ran to the end. That change was wrong: a soft object
+shows itself in the 50 ms in which the load creeps up just above the friction level, before it is squeezed
+solid, and the later window measured only the steep end. Second labelled run with 0.45..0.8 rad: hard 0, 0, 0;
+soft 3.1, 1.1, 1.1. Limits set between the two groups: rigid below 0.9, soft above 1.0 rad/A (hard at most 0.7,
+soft at least 1.1 over twelve labelled closes). The margin is small and the soft readings fall on repeated
+closes (the object stays squashed); it is enough for two chosen objects, not a general measure.
+Build option `AG_MECHANISM=vise1` holds all of it (ratio 25, 0.5 A / 25 rad/s / 150 rad/s2, stop 0.8 rad, window
+from 0.45 rad, release 0.8 A, limits 0.9 / 1.0), image in `build/ra6t3_vise`; cold start, two empty cycles of
+4.8 turns, clean. The jaw has to be parked at the open end of the free zone when the stage is enabled, and
+nobody may turn the screw by hand in between; the firmware has no way of finding that position by itself here.
+`tools/live_display.py` takes the class limits to draw (`--rigid-limit`, `--soft-limit`).
+The supply was at 15 V for the later runs (the user's choice; inside the motor's 7.4 to 16 V).
+Confirmed by the user on the display with the `vise1` image: the hard object shows RIGID, the soft one SOFT
+(`docs/data/2026-11-24-vise/confirmation-vise1-image-events.txt`).
+
+*A mechanism made for this motor.* `mechanism/finger/`: a FreeCAD script (`build.py`) for a single finger on a
+pivot behind 12:60 and 12:72 printed spur gears (module 1, 30:1), closing against a fixed wall above a small
+table, with an open-stop post for homing. The motor stands on the base on its own spacer stack (encoder board
+underneath, rotor face 30 mm above the mounting surface as measured by the user); a pinion with a flange is
+screwed to the rotor, the tooth gaps placed over the four screws. Gears run on printed 6 mm axles that are part
+of the base. Only rotating joints, back-drivable. The script checks every pair of parts for overlap at eight
+finger angles with the teeth in mesh (none), with a control case half a tooth out of step (20 mm3). Estimated
+5.5 N at the pad at 0.3 A. Firmware: `Config_SetGearedFinger`, build option `AG_MECHANISM=finger30` (and
+`AG_MECH_CLOSING_DIR`), image in `build/ra6t3_finger`. Not printed, not run: hole patterns are from the maker's
+drawing, gear friction and tooth quality are unknown; a fit-test piece is printed first. First-run procedure in
+the mechanism's README. 453 checks pass.
+
 ## Open items
 
 - [ ] Check the wiring against `hardware.md`: IN2/IN3 or CS2/CS3 are crossed (built with `AG_SENSE_SWAP_VW`).
@@ -591,9 +714,14 @@ Earlier notes from the same day, before the parts were named:
       shunt per bridge read unsigned; saturation-drop compensation in the voltage model; `config.c` stepper
       default topology; the HAL's fixed trough sampling.
 - [ ] **[bench]** Fault trap with outputs enabled.
+- [ ] **Vise:** friction 6 to 7 mNm running, more than 11 mNm to break away; a full-torque stop locks the
+      screw beyond what the motor can release. Find a closing current and stop level that release at 0.8 A, or
+      add a gear stage. Re-measure with `tools/friction_probe.py` after every mechanical change.
+- [ ] Finger mechanism: print, fit test, first run by the procedure in `mechanism/finger/README.md`; then
+      class limits on real objects and a soak test with contacts.
 - [ ] Repeat the temperature measurement with the motor in its printed mount (`tools/thermal_hold.py`): free
-      air gave +13 to +18 K after nine minutes at 0.5 A. Nothing stops a long hold at 0.8 A by `set_current`
-      (about +45 to +65 K at steady state); on the vise cut the current once the screw holds.
+      air gave +13 to +18 K after nine minutes at 0.5 A.
+- [ ] Long-hold current reduction: seen in simulation only; on the vise set it for a self-holding screw.
 - [ ] `ident` reads R about 0.15 ohm high (it divides by the test current with the 36 mV offset included): use
       two current levels.
 - [ ] Vise: screw lead and jaw travel into the build; closing direction; class limits on real objects.
