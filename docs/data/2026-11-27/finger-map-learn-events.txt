@@ -1,0 +1,8 @@
+# learning pass started from the console on 2026-11-27 (enable, close), event lines only; then: fmap
+ok
+# 147468 OPEN enabled (not homed)
+ok
+# 151120 APPROACH learning the mechanism (jaws must be empty)
+# 153108 RELEASE mechanism learned: opening
+# 155020 OPEN open (position untrusted: home required)
+ok fmap on=1 auto=1 valid=1 learning=0 bins=636 bin_rad=0.0531 from_rad=0.21 to_rad=34.00 min=-0.066 mean=0.103 max=0.289

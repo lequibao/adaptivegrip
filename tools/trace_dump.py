@@ -25,14 +25,28 @@ from rtt_console import DEFAULT_DEVICE, DEFAULT_SERIAL, find_jlink
 
 TRACE_LEN = 256
 SAMPLE_BYTES = 16
-NM_CANDIDATES = [
-    r"C:\Users\lequi\.mcuxpressotools\arm-gnu-toolchain-14.2.rel1-mingw-w64-x86_64-arm-none-eabi\bin\arm-none-eabi-nm.exe",
-    "arm-none-eabi-nm",
-]
+
+
+def toolchain_tools(elf, name):
+    """Where arm-none-eabi-<name> may be: the toolchain the build next to @p elf was configured with (its
+    CMakeCache.txt), then the ARM_TOOLCHAIN_DIR environment variable, then the PATH."""
+    found = []
+    cache = os.path.join(os.path.dirname(os.path.abspath(elf)), "CMakeCache.txt")
+    try:
+        with open(cache, encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                if line.startswith("ARM_TOOLCHAIN_DIR:"):
+                    found.append(line.split("=", 1)[1].strip())
+    except OSError:
+        pass
+    if os.environ.get("ARM_TOOLCHAIN_DIR"):
+        found.append(os.environ["ARM_TOOLCHAIN_DIR"])
+    tool = "arm-none-eabi-" + name
+    return [os.path.join(folder, tool) for folder in found if folder] + [tool]
 
 
 def symbols(elf, names):
-    for nm in NM_CANDIDATES:
+    for nm in toolchain_tools(elf, "nm"):
         try:
             out = subprocess.run([nm, elf], capture_output=True, text=True, check=True).stdout
         except (OSError, subprocess.CalledProcessError):

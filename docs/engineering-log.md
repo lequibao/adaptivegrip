@@ -1234,6 +1234,30 @@ wanted"). From the log of that evening, over several resets of the board:
 The log ends with `FAULT vbus` 3.7 s into a hold on nothing: the bus voltage left its window, which is what
 switching the supply off does. The display lost the probe after that and exited.
 
+## 2026-11-27 — the friction map read from the board
+
+**The learned map, position by position [bench]** (`docs/data/2026-11-27/finger-friction-map.csv`, console lines
+of the pass in `finger-map-learn-events.txt`). Until now only its lowest, mean and highest value were on record
+(the `fmap` line). `tools/fmap_dump.py` reads the table itself out of RAM over the debug probe; where it sits
+inside `g_app` comes from the build's debug information (arm-none-eabi-gdb, offline). Nothing changed in the
+firmware.
+
+- Learning pass started from the console (`enable`, `close`; the user confirmed the table was empty): 2.0 s out,
+  `mechanism learned`, 1.9 s back. `fmap`: 636 bins from 0.21 to 34.00 rad, level -0.066 / 0.103 / 0.289 rad.
+  The tool reads the same three numbers. The four passes on record: highest 0.331, 0.351, 0.396, 0.289.
+- The fine structure is not the gears. Autocorrelation of the level (slow trend taken off) peaks at 8.5, 17,
+  25.5 and 34 bins: a period of 0.45 rad at the motor, which is 2 pi / 14, twice per electrical turn. At the
+  pitch of the 12-tooth pinion (0.52 rad, 10 bins) it is 0.16 against 0.45 to 0.58 on those peaks. So the
+  ripple that was put down to the teeth on 2026-11-25 is the estimate's own ripple at twice the electrical
+  frequency, as on the vise. It repeats with position, so the map takes it out all the same.
+- A first attempt found the map empty. The user had enabled the board and run the pass by button; my first
+  debug connection after that power-up (the tool's `savebin`) found the board DISABLED with about 40 s of
+  uptime. Later reads in the same power cycle did not restart it (uptime 66.5 s before two reads, 69.8 s
+  after). The first connection after power-up is the likely cause; a reset from the bench at that moment is not
+  ruled out. Since then: connect once before any state that has to survive is set up.
+
+The board was disabled from the console afterwards.
+
 ## Open items
 
 - [ ] Check the wiring against `hardware.md`: IN2/IN3 or CS2/CS3 are crossed (built with `AG_SENSE_SWAP_VW`).
