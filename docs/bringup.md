@@ -129,7 +129,10 @@ The 2804 profile stops on contact, holds, and judges the object from the load ri
    the winding by 13 to 18 K; keep 0.8 A to seconds.
 
 The user button S1 does the same without a console: one press enables, the next closes, the next releases
-(and a press in FAULT clears the fault). With a recording running (`python tools/rtt_console.py --log run.csv`)
+(and a press in FAULT clears the fault). The press that closes and the press that opens a hold act 3 s later,
+so the hand is out of the way when the finger moves; LED1 flickers during the wait, a second press in that
+time cancels it, and `set btn_delay <s>` changes it (0 = at once). A press while the finger is moving stops it
+at once, and console commands are never delayed. With a recording running (`python tools/rtt_console.py --log run.csv`)
 every state change adds a line starting with `#`, and the CONTACT line carries the stiffness measurement.
 
 After a grab, `python tools/contact_dump.py build/ra6t3_sfmini --rows` shows the 100 ms around the stop at
@@ -187,6 +190,7 @@ that slides or tips before it is pinned adds to it. A sponge needs a few seconds
 | `set rigid_thr`, `set soft_thr` | class limits in motor rad per amp (finger: 15 and 16; rigid blocks 5 to 15, soft blocks 17 to 41 on 2026-11-25) |
 | `set session_home 0\|1` | for a mechanism that holds its position with the stage off: keep the first enable's position as home across later enables (off for the finger) |
 | `jog <rad>` | move home by this much at the motor (positive = closing), only while open |
+| `set btn_delay <s>` | wait between a press of S1 and the close or the opening it asks for (3; 0 = none) |
 
 The absolute stop level (`load_target`) stays in force with the map. A contact line measured on the excess
 carries `b0=` and `b1=`, the learned level at the two ends of the rise. The map is dropped when the approach

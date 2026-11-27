@@ -170,6 +170,10 @@ typedef struct
                                           hold_relax_current_a (0 = never). */
     float hold_relax_current_a;      /**< Current for a long hold: the motor's rated current on a mechanism that
                                           needs holding, close to nothing on one that holds by itself. */
+    float button_delay_s;            /**< A press of the board's button that closes (from OPEN) or opens (from
+                                          HOLD) acts this long after the press, so that the hand is out of
+                                          the way. A second press during the wait cancels it. 0 = at once.
+                                          Console commands, and a press that stops a move, are never delayed. */
 } ag_grip_cfg_t;
 
 /** Controller gains. */

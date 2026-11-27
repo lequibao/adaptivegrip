@@ -1190,6 +1190,50 @@ Interrupt time with the stage on, over the learning pass and the two grips: 32.1
 at most, of 50 us, no overrun. Before this stage: 33.1 and 43.1. So the back-EMF integrals that went with the
 odometer cost about 1 us, and the long passes are something else.
 
+**Load-angle estimate against the encoder on the finger [from the recorded traces].** For the article. The
+twelve contact traces of the day (`finger_ct_1..4`, `finger_map_ct_1..4`, `finger_lim16_ct_1..4` in
+`docs/data/2026-11-25/`) hold the firmware's estimate and the encoder's load angle side by side at 2.5 kHz. The
+encoder's figure is relative to the start of each trace, so only changes can be compared: the rise from the
+mean of the first 10 ms to the mean of the last 4 ms before the latch.
+
+    estimate rose by     0.20 to 0.59 rad
+    estimate - encoder   +0.04 rad on average, 0.12 rad on average in magnitude, +0.28 rad at worst
+    within 0.15 rad      6 of the 12 (two more at 0.16 and 0.17)
+
+The two worst (+0.28, +0.25) are the two soft grips of the last set, which read low (17.3 and 19.4 rad/A): there
+the estimate rose while the encoder saw little or no growth of the load angle. On the bare rotor the same
+comparison under load was within 0.15 rad (2026-11-22). The script is not in the repository; the figures can be
+reproduced from the CSV columns `est_delta` and `true_delta_rel`.
+
+**A wait after the button** (the user: "put a 3 second wait after button press to the grip to close and
+open"). New setting `grip.button_delay_s`, 3 s by default, console `set btn_delay`. It applies to the two
+presses that set the finger in motion from rest: the close from OPEN (the learning pass included) and the
+opening from HOLD. The press is taken at once, a line goes to the console (`# <t> OPEN button: closing after
+the wait`), LED1 flickers at 10 Hz, and the command is given when the time is up. A second press during the
+wait cancels it (`button: cancelled`); so does anything that changes the state meanwhile, such as a console
+command or a fault. Not delayed: enabling, clearing a fault, console commands, and a press while the finger is
+moving, which stops it at once as before (delaying a stop would be the wrong way round).
+
+Test in the simulation: nothing moves for 2.5 s after the press and LED1 changes at least 40 times in that
+span, the close then starts within 0.7 s; the same from a hold, with the object still pressed meanwhile; a
+second press cancels; a console `close` overtakes a waiting press, which then does not act later; with the
+wait at 0 a press acts at once. 1038 checks pass (1015 before). Image text 55120 bytes. Flashed with the stage
+disabled; the board answers `btn_delay=3.00000`.
+
+**The wait on the bench [bench]** (`docs/data/2026-11-25/finger-button-wait-events.txt`; the user: "Works as
+wanted"). From the log of that evening, over several resets of the board:
+
+- 43 waits ran to their end: from the line of the press to the start of the move 3000 to 3003 ms, every one.
+  Two more were cancelled by a second press.
+- Seven learning passes, each started by a delayed press as well.
+- Three closes on nothing, all `closed: no object detected`. That closes the item left open by the last three
+  images.
+- Sixteen grips, none labelled: seven rigid verdicts (7.8 to 14.9 rad/A), eight soft (17.0 to 43.5), one without
+  a verdict (15.7).
+
+The log ends with `FAULT vbus` 3.7 s into a hold on nothing: the bus voltage left its window, which is what
+switching the supply off does. The display lost the probe after that and exited.
+
 ## Open items
 
 - [ ] Check the wiring against `hardware.md`: IN2/IN3 or CS2/CS3 are crossed (built with `AG_SENSE_SWAP_VW`).
@@ -1230,8 +1274,8 @@ odometer cost about 1 us, and the long passes are something else.
 - [ ] Interrupt time reaches 43 of 50 us on the finger image (`isr`: 45 before the stepper was removed, 43.1
       after, 42.6 without the odometer integrals). Find what the longest pass does before anything is added to
       the fast loop.
-- [ ] A close on nothing has not been repeated on the bench since the removals of 2026-11-25 (three images).
-      Do it once before the demonstration.
+- [x] A close on nothing after the removals of 2026-11-25: three of them in the run with the button wait, all
+      reported as no object.
 - [x] The restart of the board while idle (2026-11-25, 53 minutes after a flash) was the user pressing the
       reset button; nothing to find.
 - [x] The finger image built after the vise was removed is flashed and checked on the bench (2026-11-25).

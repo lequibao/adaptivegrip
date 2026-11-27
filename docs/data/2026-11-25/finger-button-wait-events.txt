@@ -1,0 +1,166 @@
+t_ms,motor,state,finger_cmd_rad,finger_est_rad,vel_rad_s,ia,ib,ic,id,iq,duty,torque_nm,rel_load,contact_conf,contact,object,faults,load_angle,bemf_ratio,bemf_v,obs_lock,vbus,i_target,trusted,enc_rad,enc_vel,delta_true,enc_ok
+# 1500 OPEN enabled (not homed)
+# 3309 OPEN button: closing after the wait
+# 6312 APPROACH learning the mechanism (jaws must be empty)
+# 8300 RELEASE mechanism learned: opening
+# 10212 OPEN open (position untrusted: home required)
+# 13517 OPEN button: closing after the wait
+# 16520 APPROACH approach
+# 18508 HOLD closed: no object detected
+# 20144 HOLD button: opening after the wait
+# 23144 RELEASE release
+# 25056 OPEN open (position untrusted: home required)
+# 24000 OPEN enabled (not homed)
+# 33720 OPEN button: closing after the wait
+# 36720 APPROACH learning the mechanism (jaws must be empty)
+# 38708 RELEASE mechanism learned: opening
+# 40620 OPEN open (position untrusted: home required)
+# 48200 OPEN button: closing after the wait
+# 51200 APPROACH approach
+# 52912 CONTACT contact rise_valid=1 travel_rad=1.2833 d0=0.348 d1=0.764 raw_rad_per_a=13.234 object_rad_per_a=12.622 class=rigid abrupt=0 b0=0.130 b1=0.157
+# 53012 HOLD holding
+# 57900 HOLD button: opening after the wait
+# 60900 RELEASE release
+# 62600 OPEN open (position untrusted: home required)
+# 67631 OPEN button: closing after the wait
+# 70632 APPROACH approach
+# 72172 CONTACT contact rise_valid=1 travel_rad=1.2709 d0=0.301 d1=0.815 raw_rad_per_a=11.690 object_rad_per_a=11.014 class=rigid abrupt=0 b0=0.118 b1=0.188
+# 72272 HOLD holding
+# 77451 HOLD button: opening after the wait
+# 80452 RELEASE release
+# 81980 OPEN open (position untrusted: home required)
+# 84785 OPEN button: closing after the wait
+# 87788 APPROACH approach
+# 89208 CONTACT contact rise_valid=1 travel_rad=1.4824 d0=0.493 d1=0.784 raw_rad_per_a=15.281 object_rad_per_a=14.852 class=rigid abrupt=0 b0=0.262 b1=0.169
+# 89308 HOLD holding
+# 92220 HOLD button: opening after the wait
+# 95220 RELEASE release
+# 96628 OPEN open (position untrusted: home required)
+# 1992 OPEN enabled (not homed)
+# 3525 OPEN button: closing after the wait
+# 6528 APPROACH learning the mechanism (jaws must be empty)
+# 8516 RELEASE mechanism learned: opening
+# 10428 OPEN open (position untrusted: home required)
+# 15890 OPEN button: closing after the wait
+# 18892 APPROACH approach
+# 20356 CONTACT contact rise_valid=1 travel_rad=2.6947 d0=0.375 d1=0.791 raw_rad_per_a=24.499 object_rad_per_a=23.958 class=soft abrupt=0 b0=0.194 b1=0.172
+# 20456 HOLD holding
+# 24849 HOLD button: opening after the wait
+# 27852 RELEASE release
+# 29236 OPEN open (position untrusted: home required)
+# 7500 OPEN enabled (not homed)
+# 15027 OPEN button: closing after the wait
+# 18028 APPROACH learning the mechanism (jaws must be empty)
+# 20016 RELEASE mechanism learned: opening
+# 21928 OPEN open (position untrusted: home required)
+# 25368 OPEN button: closing after the wait
+# 28368 APPROACH approach
+# 29916 CONTACT contact rise_valid=1 travel_rad=1.6300 d0=0.450 d1=0.823 raw_rad_per_a=18.081 object_rad_per_a=17.490 class=soft abrupt=0 b0=0.223 b1=0.221
+# 30016 HOLD holding
+# 33812 HOLD button: opening after the wait
+# 36812 RELEASE release
+# 38276 OPEN open (position untrusted: home required)
+# 44194 OPEN button: closing after the wait
+# 47196 APPROACH approach
+# 48928 CONTACT contact rise_valid=1 travel_rad=1.1470 d0=0.352 d1=0.802 raw_rad_per_a=10.331 object_rad_per_a=9.751 class=rigid abrupt=0 b0=0.186 b1=0.190
+# 49028 HOLD holding
+# 55399 HOLD button: opening after the wait
+# 58400 RELEASE release
+# 60120 OPEN open (position untrusted: home required)
+# 65635 OPEN button: closing after the wait
+# 68636 APPROACH approach
+# 69960 CONTACT contact rise_valid=1 travel_rad=1.7910 d0=0.424 d1=0.864 raw_rad_per_a=17.946 object_rad_per_a=17.316 class=soft abrupt=0 b0=0.243 b1=0.260
+# 70060 HOLD holding
+# 57832 OPEN enabled (not homed)
+# 59677 OPEN button: closing after the wait
+# 62680 APPROACH learning the mechanism (jaws must be empty)
+# 64668 RELEASE mechanism learned: opening
+# 66580 OPEN open (position untrusted: home required)
+# 71400 OPEN button: closing after the wait
+# 74400 APPROACH approach
+# 75864 CONTACT contact rise_valid=1 travel_rad=1.7330 d0=0.426 d1=0.783 raw_rad_per_a=17.518 object_rad_per_a=17.003 class=soft abrupt=0 b0=0.210 b1=0.172
+# 75964 HOLD holding
+# 79349 HOLD button: opening after the wait
+# 82352 RELEASE release
+# 83732 OPEN open (position untrusted: home required)
+# 87467 OPEN button: closing after the wait
+# 90468 APPROACH approach
+# 92112 CONTACT contact rise_valid=1 travel_rad=0.8362 d0=0.342 d1=0.809 raw_rad_per_a=8.494 object_rad_per_a=7.816 class=rigid abrupt=0 b0=0.120 b1=0.181
+# 92212 HOLD holding
+# 105299 HOLD button: opening after the wait
+# 107140 HOLD button: cancelled
+# 108311 HOLD button: opening after the wait
+# 109291 HOLD button: cancelled
+# 111915 HOLD button: opening after the wait
+# 114916 RELEASE release
+# 116548 OPEN open (position untrusted: home required)
+# 16688 OPEN enabled (not homed)
+# 18423 OPEN button: closing after the wait
+# 21424 APPROACH learning the mechanism (jaws must be empty)
+# 23412 RELEASE mechanism learned: opening
+# 25324 OPEN open (position untrusted: home required)
+# 30883 OPEN button: closing after the wait
+# 33884 APPROACH approach
+# 35324 CONTACT contact rise_valid=1 travel_rad=1.7382 d0=0.376 d1=0.824 raw_rad_per_a=16.307 object_rad_per_a=15.707 class=medium abrupt=0 b0=0.176 b1=0.188
+# 35424 HOLD holding
+# 42683 HOLD button: opening after the wait
+# 45684 RELEASE release
+# 47080 OPEN open (position untrusted: home required)
+# 9404 OPEN enabled (not homed)
+# 16952 OPEN enabled (not homed)
+# 17783 OPEN button: closing after the wait
+# 20784 APPROACH learning the mechanism (jaws must be empty)
+# 22772 RELEASE mechanism learned: opening
+# 24684 OPEN open (position untrusted: home required)
+# 29498 OPEN button: closing after the wait
+# 32500 APPROACH approach
+# 34052 CONTACT contact rise_valid=1 travel_rad=2.7777 d0=0.386 d1=0.911 raw_rad_per_a=27.912 object_rad_per_a=27.159 class=soft abrupt=0 b0=0.210 b1=0.294
+# 34152 HOLD holding
+# 38273 HOLD button: opening after the wait
+# 41276 RELEASE release
+# 42748 OPEN open (position untrusted: home required)
+# 48975 OPEN button: closing after the wait
+# 51976 APPROACH approach
+# 53656 CONTACT contact rise_valid=1 travel_rad=1.2796 d0=0.495 d1=0.790 raw_rad_per_a=12.187 object_rad_per_a=11.785 class=rigid abrupt=0 b0=0.307 b1=0.189
+# 53756 HOLD holding
+# 58251 HOLD button: opening after the wait
+# 61252 RELEASE release
+# 62920 OPEN open (position untrusted: home required)
+# 68722 OPEN button: closing after the wait
+# 71724 APPROACH approach
+# 73140 CONTACT contact rise_valid=1 travel_rad=3.1050 d0=0.456 d1=0.852 raw_rad_per_a=30.216 object_rad_per_a=29.664 class=soft abrupt=0 b0=0.262 b1=0.232
+# 73240 HOLD holding
+# 76363 HOLD button: opening after the wait
+# 79364 RELEASE release
+# 80700 OPEN open (position untrusted: home required)
+# 84414 OPEN button: closing after the wait
+# 87416 APPROACH approach
+# 88512 CONTACT contact rise_valid=1 travel_rad=3.9621 d0=0.406 d1=0.815 raw_rad_per_a=44.140 object_rad_per_a=43.489 class=soft abrupt=0 b0=0.175 b1=0.209
+# 88612 HOLD holding
+# 92724 HOLD button: opening after the wait
+# 95724 RELEASE release
+# 96740 OPEN open (position untrusted: home required)
+# 98139 OPEN button: closing after the wait
+# 101140 APPROACH approach
+# 102600 CONTACT contact rise_valid=1 travel_rad=0.9462 d0=0.418 d1=0.813 raw_rad_per_a=9.060 object_rad_per_a=8.519 class=rigid abrupt=0 b0=0.227 b1=0.199
+# 102700 HOLD holding
+# 108569 HOLD button: opening after the wait
+# 111572 RELEASE release
+# 113020 OPEN open (position untrusted: home required)
+# 119991 OPEN button: closing after the wait
+# 122992 APPROACH approach
+# 124980 HOLD closed: no object detected
+# 127735 HOLD button: opening after the wait
+# 130736 RELEASE release
+# 132648 OPEN open (position untrusted: home required)
+# 136113 OPEN button: closing after the wait
+# 139116 APPROACH approach
+# 140488 CONTACT contact rise_valid=1 travel_rad=2.8024 d0=0.516 d1=0.823 raw_rad_per_a=27.303 object_rad_per_a=26.877 class=soft abrupt=0 b0=0.314 b1=0.208
+# 140588 HOLD holding
+# 144008 HOLD button: opening after the wait
+# 147008 RELEASE release
+# 148300 OPEN open (position untrusted: home required)
+# 319734 OPEN button: closing after the wait
+# 322736 APPROACH approach
+# 324724 HOLD closed: no object detected
+# 328424 FAULT vbus

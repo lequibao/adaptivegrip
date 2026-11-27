@@ -397,10 +397,92 @@ static void PressButton(void)
     for (int k = 0; k < 20; k++) { HostHal_RunMs(5); App_Step(); Drain(); }
 }
 
+/* Run for @p ms; returns how often LED1 changed in that time. */
+static uint32_t RunCountingLed1(uint32_t ms)
+{
+    uint32_t toggles = 0u;
+    bool last = HostHal_Led(0u);
+    for (uint32_t t = 0; t < ms; t += 5u)
+    {
+        HostHal_RunMs(5); App_Step();
+        if (HostHal_Led(0u) != last) { toggles++; last = !last; }
+    }
+    return toggles;
+}
+
+/* The wait between a press of the button and the close or the opening it asks for (grip.button_delay_s). */
+static void ButtonDelayTest(void)
+{
+    SetupApp(60.0f, true);
+    CHECK_NEAR(g_app.cfg.grip.button_delay_s, 3.0f, 1e-6);     /* the default */
+    char tx[8192];
+
+    PressButton();                                             /* enabling is not delayed */
+    CHECK(RunUntilState(GRIPPER_OPEN, 2000) == GRIPPER_OPEN);
+    HostHal_ReadTx(tx, sizeof(tx));
+
+    /* Close: nothing moves for the first 2.5 s after the press and LED1 flickers; then the finger closes. */
+    HostHal_SetButton(true);
+    for (int k = 0; k < 20; k++) { HostHal_RunMs(5); App_Step(); }
+    HostHal_SetButton(false);
+    float field_at_press = g_app.gripper.ms.mech_angle_cmd_rad;
+    uint32_t toggles = RunCountingLed1(2400u);                 /* 2.5 s since the press was taken */
+    CHECK(g_app.gripper.state == GRIPPER_OPEN);
+    CHECK(fabsf(g_app.gripper.ms.mech_angle_cmd_rad - field_at_press) < 1.0e-4f);
+    CHECK_MSG(toggles >= 40u, "LED1 changed %lu times in 2.4 s of waiting", (unsigned long) toggles);
+    HostHal_ReadTx(tx, sizeof(tx));
+    CHECK_MSG(strstr(tx, "OPEN button: closing after the wait") != NULL, "tx=%.200s", tx);
+    CHECK(RunUntilState(GRIPPER_APPROACH, 700) == GRIPPER_APPROACH);
+    CHECK(RunUntilState(GRIPPER_HOLD, 6000) == GRIPPER_HOLD);
+
+    /* Open: the same wait, the grip is kept meanwhile. */
+    HostHal_SetButton(true);
+    for (int k = 0; k < 20; k++) { HostHal_RunMs(5); App_Step(); }
+    HostHal_SetButton(false);
+    toggles = RunCountingLed1(2400u);
+    CHECK(g_app.gripper.state == GRIPPER_HOLD);
+    CHECK(s_sim.object_force_proxy > 0.0f);
+    CHECK_MSG(toggles >= 40u, "LED1 changed %lu times in 2.4 s of waiting in a hold", (unsigned long) toggles);
+    CHECK(RunUntilState(GRIPPER_RELEASE, 700) == GRIPPER_RELEASE);
+    CHECK(RunUntilState(GRIPPER_OPEN, 4000) == GRIPPER_OPEN);
+
+    /* A second press during the wait cancels it: still open long after the wait would have ended. */
+    PressButton();
+    for (int k = 0; k < 100; k++) { HostHal_RunMs(5); App_Step(); Drain(); }
+    CHECK(g_app.button_pending == GRIPPER_CMD_CLOSE);
+    HostHal_SetButton(true);                                   /* by hand, to keep what the console prints */
+    for (int k = 0; k < 20; k++) { HostHal_RunMs(5); App_Step(); }
+    HostHal_SetButton(false);
+    HostHal_ReadTx(tx, sizeof(tx));
+    CHECK_MSG(strstr(tx, "button: cancelled") != NULL, "tx=%.200s", tx);
+    CHECK(g_app.button_pending == GRIPPER_CMD_NONE);
+    for (int k = 0; k < 800; k++) { HostHal_RunMs(5); App_Step(); Drain(); }
+    CHECK(g_app.gripper.state == GRIPPER_OPEN);
+
+    /* A console command is not delayed, and it overtakes a press that is waiting. */
+    PressButton();
+    Cmd("close");
+    CHECK(RunUntilState(GRIPPER_APPROACH, 100) == GRIPPER_APPROACH);
+    /* A press while the finger is moving stops it at once. */
+    PressButton();
+    CHECK_MSG(g_app.gripper.state == GRIPPER_RELEASE || g_app.gripper.state == GRIPPER_OPEN, "state=%s",
+              Gripper_StateName(g_app.gripper.state));
+    CHECK(RunUntilState(GRIPPER_OPEN, 4000) == GRIPPER_OPEN);
+    for (int k = 0; k < 800; k++) { HostHal_RunMs(5); App_Step(); }
+    CHECK(g_app.gripper.state == GRIPPER_OPEN);                /* the overtaken press did not act later */
+
+    /* With the wait set to zero a press acts at once, as it always did. */
+    Cmd("set btn_delay 0");
+    PressButton();
+    CHECK(g_app.gripper.state != GRIPPER_OPEN);
+    CHECK(Fault_Get() == 0u);
+}
+
 /* One-button operation: enable, close, release, and fault clearing, each on one press. */
 static void ButtonTest(void)
 {
     SetupApp(60.0f, true);
+    g_app.cfg.grip.button_delay_s = 0.0f;                      /* the wait has its own test */
     CHECK(g_app.gripper.state == GRIPPER_DISABLED);
 
     /* Contact bounce shorter than the debounce time does nothing. */
@@ -535,6 +617,8 @@ void Test_GripperSim(void)
     ClockWrapTest();
     TEST_SUITE("gripper_sim: one-button operation");
     ButtonTest();
+    TEST_SUITE("gripper_sim: wait after a button press");
+    ButtonDelayTest();
     TEST_SUITE("gripper_sim: verdict on LED2");
     VerdictLedTest();
     TEST_SUITE("gripper_sim: hold after contact, object judged during the approach");

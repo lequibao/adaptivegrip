@@ -71,15 +71,53 @@ void App_Init(void)
     Telemetry_RequestHeader(&g_app.telemetry);
 }
 
+/** A line of the application's own between the telemetry lines, in the form of the state-change lines. */
+static void App_Note(uint32_t now_ms, const char *text)
+{
+    char  line[96];
+    fmt_t f;
+    Fmt_Init(&f, line, sizeof(line));
+    Fmt_Str(&f, "# ");
+    Fmt_UInt(&f, now_ms);
+    Fmt_Char(&f, ' ');
+    Fmt_Str(&f, Gripper_StateName(Gripper_Status(&g_app.gripper)->state));
+    Fmt_Char(&f, ' ');
+    Fmt_Str(&f, text);
+    Fmt_Char(&f, '\n');
+    if (!f.overflow && (AG_HAL_UartTxFree() >= f.len))
+    {
+        AG_HAL_UartWrite((const uint8_t *) line, f.len);
+    }
+}
+
 /**
  * One-button operation, for running the gripper without a console: each press of the user button does the next
  * sensible thing for the current state.
  *   DISABLED -> enable        OPEN -> close        FAULT -> clear_fault
- *   anything in motion or holding (homing, approach, contact, grip, hold) -> release
+ *   anything in motion or holding (homing, approach, contact, hold) -> release
  * Debounced over 30 ms; acts on the press, not on the release.
+ *
+ * The two presses that set the finger in motion from rest, the close from OPEN and the opening from HOLD, act
+ * grip.button_delay_s after the press, so that the hand is out of the way (and out of the picture) when it
+ * moves. LED1 flickers during the wait. A second press in that time cancels it, and so does anything that
+ * changes the state meanwhile. A press while the finger is moving stops it at once, as before.
  */
 static void App_Button(uint32_t now_ms)
 {
+    if (g_app.button_pending != GRIPPER_CMD_NONE)
+    {
+        if (Gripper_Status(&g_app.gripper)->state != g_app.button_pending_state)
+        {
+            g_app.button_pending = GRIPPER_CMD_NONE;        /* overtaken: a console command, a fault, a timeout */
+        }
+        else if ((uint32_t) (now_ms - g_app.button_press_ms) >= (uint32_t) (g_app.cfg.grip.button_delay_s * 1000.0f))
+        {
+            gripper_cmd_t due = g_app.button_pending;
+            g_app.button_pending = GRIPPER_CMD_NONE;
+            (void) Gripper_Command(&g_app.gripper, due);
+        }
+    }
+
     bool raw = AG_HAL_ButtonPressed();
     if (raw != g_app.button_raw)
     {
@@ -96,13 +134,29 @@ static void App_Button(uint32_t now_ms)
     {
         return;
     }
+    if (g_app.button_pending != GRIPPER_CMD_NONE)
+    {
+        g_app.button_pending = GRIPPER_CMD_NONE;
+        App_Note(now_ms, "button: cancelled");
+        return;
+    }
+    gripper_state_t state = Gripper_Status(&g_app.gripper)->state;
     gripper_cmd_t cmd;
-    switch (Gripper_Status(&g_app.gripper)->state)
+    switch (state)
     {
         case GRIPPER_DISABLED: cmd = GRIPPER_CMD_ENABLE;      break;
         case GRIPPER_OPEN:     cmd = GRIPPER_CMD_CLOSE;       break;
         case GRIPPER_FAULT:    cmd = GRIPPER_CMD_CLEAR_FAULT; break;
         default:               cmd = GRIPPER_CMD_RELEASE;     break;
+    }
+    bool from_rest = (state == GRIPPER_OPEN) || (state == GRIPPER_HOLD);
+    if (from_rest && (g_app.cfg.grip.button_delay_s > 0.0f))
+    {
+        g_app.button_pending       = cmd;
+        g_app.button_pending_state = state;
+        g_app.button_press_ms      = now_ms;
+        App_Note(now_ms, (cmd == GRIPPER_CMD_CLOSE) ? "button: closing after the wait" : "button: opening after the wait");
+        return;
     }
     (void) Gripper_Command(&g_app.gripper, cmd);
 }
@@ -215,11 +269,13 @@ void App_Step(void)
 
     /* LED1: steady while closing or gripping (approach, contact, hold), otherwise a heartbeat that is fast
      * when the stage is enabled and slow when it is not. On a bare motor closing and opening look the same, so
-     * this is the only way to tell them apart without a console. LED2: the verdict on the object held, or a
-     * fault (App_VerdictLed). */
+     * this is the only way to tell them apart without a console. While a press of the button waits to act it
+     * flickers, in a hold too. LED2: the verdict on the object held, or a fault (App_VerdictLed). */
     gripper_state_t gstate = Gripper_Status(&g_app.gripper)->state;
-    bool gripping = (gstate == GRIPPER_APPROACH) || (gstate == GRIPPER_CONTACT) || (gstate == GRIPPER_HOLD);
-    uint32_t period = Motor_IsEnabled(&g_app.motor) ? 150u : 600u;
+    bool waiting  = (g_app.button_pending != GRIPPER_CMD_NONE);
+    bool gripping = !waiting &&
+                    ((gstate == GRIPPER_APPROACH) || (gstate == GRIPPER_CONTACT) || (gstate == GRIPPER_HOLD));
+    uint32_t period = waiting ? 50u : (Motor_IsEnabled(&g_app.motor) ? 150u : 600u);
     if (gripping)
     {
         if (!g_app.led_state)

@@ -119,6 +119,8 @@ need other class limits (`rigid_thr`, `soft_thr`).
 3. **Learning pass.** Press S1 again: the finger closes to the end of its travel and opens again by itself.
 4. **Empty close.** S1 with nothing on the table: it stops short of the wall with `closed: no object detected`,
    S1 again opens.
+   From here on the finger moves 3 s after each press that closes or opens it, so there is time to take the
+   hand away. LED1 flickers during the wait, and a second press in that time cancels it.
 5. **Objects.** Set the object flat against the wall and press S1. LED2 steady = rigid, blinking = soft; the
    live display (`python tools/live_display.py --rigid-limit 15 --soft-limit 16`) shows the reading.
    `python tools/contact_dump.py build/ra6t3_finger` reads back the 100 ms around the first four stops.

@@ -140,6 +140,7 @@ static void Config_CommonDefaults(ag_config_t *cfg)
     cfg->grip.allow_blind_moves         = 0.0f;
     cfg->grip.hold_relax_s              = 0.0f;   /* off unless a profile or the user says otherwise */
     cfg->grip.hold_relax_current_a      = 0.0f;
+    cfg->grip.button_delay_s            = 3.0f;   /* time to take the hand away (user decision 2026-11-25) */
 
     /* ---------------------------------------------------------------- control */
     cfg->control.current_bandwidth_hz   = 500.0f;

@@ -47,6 +47,10 @@ typedef struct
     bool         button_raw;       /**< Last sampled level of the user button. */
     bool         button_state;     /**< Debounced state. */
     uint32_t     button_change_ms; /**< When the raw level last changed. */
+    gripper_cmd_t   button_pending;       /**< Close or release that a press asked for and that waits out
+                                               grip.button_delay_s (GRIPPER_CMD_NONE = nothing waiting). */
+    gripper_state_t button_pending_state; /**< State at that press; the wait is dropped if it changes by itself. */
+    uint32_t     button_press_ms;  /**< When that press was taken. */
 } app_t;
 
 extern app_t g_app;

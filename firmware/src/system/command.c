@@ -74,6 +74,7 @@ static const param_desc_t s_params[] =
     PARAM("allow_blind",     grip.allow_blind_moves,               "-"),
     PARAM("hold_relax_s",    grip.hold_relax_s,                    "s"),
     PARAM("hold_relax_i",    grip.hold_relax_current_a,            "A"),
+    PARAM("btn_delay",       grip.button_delay_s,                  "s"),
 };
 
 #define PARAM_COUNT (sizeof(s_params) / sizeof(s_params[0]))
