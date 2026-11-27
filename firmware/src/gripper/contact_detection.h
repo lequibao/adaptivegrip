@@ -4,7 +4,6 @@
  *
  * Indicators fused into one confidence:
  *   - motor-level: load angle approaching 90 deg and/or back-EMF ratio collapsing (motor_load.c),
- *   - closed-loop (BLDC observer locked): observed velocity falling well below the commanded velocity,
  *   - torque threshold when a valid torque estimate exists.
  * Gates: minimum closing time after APPROACH starts (acceleration transient), minimum commanded velocity,
  * debounce over contact_debounce_ms, and the detection is sticky until Contact_Start() is called again.
